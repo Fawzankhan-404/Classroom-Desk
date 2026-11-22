@@ -18,6 +18,8 @@ const goodConfig = () => ({
 });
 
 const goodMetadata = () => ({
+  cloudflareAccountId: PRODUCTION_EXPECTATIONS.cloudflareAccountId,
+  cloudflareAccessVerified: true,
   workerName: PRODUCTION_EXPECTATIONS.workerName,
   activeVersionId: PRODUCTION_EXPECTATIONS.activeVersionId,
   trafficPercentage: 100,
@@ -32,6 +34,16 @@ const goodMetadata = () => ({
   secretNames: [...PRODUCTION_EXPECTATIONS.secrets],
   plainTextBindingNames: [...PRODUCTION_EXPECTATIONS.plainTextBindings],
   rateLimitBindingNames: [...PRODUCTION_EXPECTATIONS.rateLimitBindings],
+  saasEnforceEntitlements: true,
+  saasPromotionEnabled: true,
+  grandfatheredAccess: {
+    enabled: true,
+    frozenSubjectSetVerified: true,
+    rawHashesOmitted: true,
+    cutoffUtc: PRODUCTION_EXPECTATIONS.promotionCutoffUtc,
+    cutoffBehaviorVerified: true,
+    suspendedDeletedDenied: true,
+  },
   workersDev: false,
   previewUrls: false,
   keepVars: true,
@@ -66,13 +78,17 @@ const goodEvidence = () => ({
 });
 
 describe("production release preflight", () => {
+  it("tracks the verified active production deployment rather than the stale upload baseline", () => {
+    expect(PRODUCTION_EXPECTATIONS.activeVersionId).toBe("6aef1d30-8c2b-47da-9973-c35740804611");
+  });
+
   it("reads only ordered SQL migration filenames from the configured candidate directory", async () => {
     const configPath = fileURLToPath(new URL("../../wrangler.production-candidate.jsonc", import.meta.url));
     const config = JSON.parse(await readFile(configPath, "utf8"));
     const migrations = await readCandidateMigrationNames(configPath, config);
-    expect(migrations).toHaveLength(16);
+    expect(migrations).toHaveLength(17);
     expect(migrations[0]).toBe("0001_classroom_desk.sql");
-    expect(migrations.at(-1)).toBe("0016_owner_authorized_authentication_reset.sql");
+    expect(migrations.at(-1)).toBe("0017_skill_download_requests.sql");
   });
 
   it("rejects a migration directory that escapes the candidate configuration directory", async () => {
@@ -98,6 +114,19 @@ describe("production release preflight", () => {
     const result = evaluateReleasePreflight({ config: goodConfig(), metadata: goodMetadata(), evidence, candidateMigrationNames: migrationNames });
     expect(result.decision).toBe("NO-GO");
     expect(result.checks.find((check) => check.gate === "explicit deployment approval")?.status).toBe("BLOCKED");
+  });
+
+  it.each([
+    ["Cloudflare account access", (metadata) => { metadata.cloudflareAccessVerified = false; }],
+    ["entitlement enforcement", (metadata) => { metadata.saasEnforceEntitlements = false; }],
+    ["promotion feature switch", (metadata) => { metadata.saasPromotionEnabled = false; }],
+    ["grandfathered bypass cutoff", (metadata) => { metadata.grandfatheredAccess.cutoffBehaviorVerified = false; }],
+  ])("blocks deployment when the %s gate is not verified", (_label, change) => {
+    const metadata = goodMetadata();
+    change(metadata);
+    const report = evaluateReleasePreflight({ config: goodConfig(), metadata, evidence: goodEvidence(), candidateMigrationNames: migrationNames });
+    expect(report.decision).toBe("NO-GO");
+    expect(report.checks.some((check) => check.status === "BLOCKED")).toBe(true);
   });
 
   it("blocks production identifiers, public endpoint exposure, and binding drift", () => {

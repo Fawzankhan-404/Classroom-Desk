@@ -9,7 +9,7 @@ import { PostgresPublicAuthStore } from "./public/postgres.js";
 import { D1SqlDatabase } from "./public/d1-database.js";
 import { createClients } from "./classroom.js";
 import { createV2CombinedServer } from "./v2/server.js";
-import { V2_UNIFIED_SCOPES, V2_TEACHER_SCOPES, V2_TEACHER_REQUIRED_SCOPES, V2_TEACHER_WRITE_SCOPES, isExactV2UnifiedGrant, isExactV2TeacherGrant, isExactV2TeacherWriteGrant, isSupportedV2StoredGrant, isValidV2AuthorizationGrant } from "./v2/scopes.js";
+import { V2_UNIFIED_SCOPES, V2_TEACHER_SCOPES, hasV2TeacherReadScopes, V2_TEACHER_WRITE_SCOPES, isExactV2UnifiedGrant, isExactV2TeacherGrant, isExactV2TeacherWriteGrant, isSupportedV2StoredGrant, isValidV2AuthorizationGrant } from "./v2/scopes.js";
 import { getStudentOverview } from "./v2/student.js";
 import { classifyGoogleReadFailure } from "./v2/workflow.js";
 import { createTeacherCourseworkDraft, getTeacherCourseDetail, getTeacherCourseworkDrafts, getTeacherOverview, getTeacherSubmissions } from "./v2/teacher.js";
@@ -31,6 +31,7 @@ import { reconcileRecentPayments } from "./saas/reconciliation.js";
 import { PublicOAuthProvider } from "./public/oauth.js";
 import { evaluateInternalPolicy, registerInternalLink, internalTokenMatches } from "./saas/internal-link.js";
 import { hasTeacherMcpEntitlement, isStagingTestOrigin, resolveMcpAccess } from "./saas/mcp-access.js";
+import { renderSkillPage, skillSha256, skillZip, SKILL_VERSION } from "./public/skill-download.js";
 
 type Bindings = {
   DB: { prepare(sql: string): { bind(...values: unknown[]): { all<T>(): Promise<{ results?: T[]; success: boolean; error?: string }> } }; batch<T = Record<string, unknown>>(statements: Array<{ all<T>(): Promise<{ results?: T[]; success: boolean; error?: string }> }>): Promise<Array<{ results?: T[]; success: boolean; error?: string }>> };
@@ -59,6 +60,7 @@ type Bindings = {
   SAAS_TEACHER_DRAFT_WRITES_ENABLED?: string;
   SAAS_REFERRAL_REWARDS_ENABLED?: string;
   SAAS_ENFORCE_ENTITLEMENTS?: string;
+  SAAS_PROMOTION_ENABLED?: string;
   RAZORPAY_WEBHOOK_SECRET?: string;
   RAZORPAY_KEY_ID?: string;
   RAZORPAY_KEY_SECRET?: string;
@@ -122,7 +124,7 @@ export default {
         PUBLIC_APP_ORIGIN: requestOrigin, PUBLIC_OPERATOR_NAME: bindings.V2_PUBLIC_OPERATOR_NAME,
         PUBLIC_SUPPORT_EMAIL: bindings.V2_PUBLIC_SUPPORT_EMAIL, PUBLIC_AUTH_ENCRYPTION_KEY_B64: bindings.V2_PUBLIC_AUTH_ENCRYPTION_KEY_B64,
         GOOGLE_OAUTH_CLIENT_ID: bindings.V2_GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET: bindings.V2_GOOGLE_OAUTH_CLIENT_SECRET,
-        GOOGLE_OAUTH_CALLBACK_URL: `${requestOrigin}/oauth/google/callback`, MCP_RESOURCE_URL: `${requestOrigin}/mcp`,
+        GOOGLE_OAUTH_CALLBACK_URL: `${requestOrigin}/oauth/google/callback`, MCP_RESOURCE_URL: `${requestOrigin}/mcp`, MCP_STUDENT_RESOURCE_URL: `${requestOrigin}/mcp/student`,
       });
       config.saasFlags = loadSaaSFeatureFlags(bindings);
       config.googleScopes = V2_UNIFIED_SCOPES;
@@ -136,6 +138,7 @@ export default {
       const database = new D1SqlDatabase(bindings.DB);
       const saasStore = new SaaSStore(database, {
         referralRewardsEnabled: config.saasFlags?.referralRewards === true,
+        promotionAccessEnabled: config.saasFlags?.promotionEnabled === true && config.saasFlags?.enforceEntitlements === true,
         profileEncryptionKeyBase64: bindings.V2_PUBLIC_AUTH_ENCRYPTION_KEY_B64,
         requireProfileEncryption: true,
       });
@@ -164,7 +167,14 @@ export default {
         googleIdentityResolver: identity => saasStore.resolveGoogleIdentityBinding({ ...identity, now: new Date() }),
       });
       const attachmentAuthorizations = new DurableAttachmentAuthorizationStore(store);
-      const pickerCallback = `${requestOrigin}/picker/callback`;
+      let pickerCallback: string;
+      try {
+        const configuredPickerCallback = new URL(bindings.V2_PICKER_CALLBACK_URL);
+        if (configuredPickerCallback.origin !== requestOrigin || configuredPickerCallback.pathname !== "/picker/callback" || configuredPickerCallback.search || configuredPickerCallback.hash) throw new Error("invalid_picker_callback");
+        pickerCallback = configuredPickerCallback.toString();
+      } catch {
+        return Response.json({ error: "invalid_picker_configuration" }, { status: 503 });
+      }
       // A reachable database is insufficient: OAuth needs the beta schema.
       const { app } = createPublicApp({ ...config, workerClientIp: true }, store, publicProvider, () => store.ready(), createClients, {
         internalDelegationSecret: bindings.INTERNAL_DELEGATION_SECRET,
@@ -172,7 +182,7 @@ export default {
         loadPricingReferral: (cookieHeader) => loadPricingReferralView(saasStore, cookieHeader, config.saasFlags?.referralRewards === true),
         stagingSubjectFingerprint: stagingDiagnosticsEnabled,
         entitlementCheck: (userId) => resolveMcpAccess(saasStore,userId,bindings.MCP_GRANDFATHERED_SUBJECT_HASHES,stagingTestEntitlement),
-        mcpFactory: async (auth, userId) => {
+        mcpFactory: async (auth, userId, catalogMode) => {
           const clients = createClients(auth);
           const grantedScopes = await publicProvider.googleGrantScopes(userId);
           const teacherEntitled = await hasTeacherMcpEntitlement(saasStore, userId, config.saasFlags?.teacherFeatures === true);
@@ -209,9 +219,51 @@ export default {
               }
             }
             return undefined;
-          }, attachmentAccess: { authorizations: attachmentAuthorizations, reader, pickerUrl: (id) => pickerUrl(config.origin.toString(), id) } }, { name: "classroom-desk", version: "2.0.0", linkWebsiteAccount: (code, mcpId) => saasStore.linking.consume(code, mcpId), accountStatus: (mcpId) => saasStore.accountStatusForMcpUser(mcpId, requestOrigin), teacherAuthorizationUrl: new URL("/app/teacher", requestOrigin).toString(), teacherWriteAuthorizationUrl: new URL("/app/teacher", requestOrigin).toString(), teacherDraftWritesEnabled: config.saasFlags?.teacherDraftWrites === true });
+          }, attachmentAccess: { authorizations: attachmentAuthorizations, reader, pickerUrl: (id) => pickerUrl(config.origin.toString(), id) } }, { name: "classroom-desk", version: "2.0.0", catalogMode, linkWebsiteAccount: (code, mcpId) => saasStore.linking.consume(code, mcpId), accountStatus: (mcpId) => saasStore.accountStatusForMcpUser(mcpId, requestOrigin), teacherAuthorizationUrl: new URL("/app/teacher", requestOrigin).toString(), teacherWriteAuthorizationUrl: new URL("/app/teacher", requestOrigin).toString(), teacherDraftWritesEnabled: config.saasFlags?.teacherDraftWrites === true });
         },
         registerRoutes: (routeApp) => {
+          routeApp.get("/skills", async (_req, res) => {
+            try {
+              const [total, today, month] = await Promise.all([
+                database.query<{ count: number | string }>("SELECT count(*) AS count FROM classroom_desk_skill_download_requests"),
+                database.query<{ count: number | string }>("SELECT count(*) AS count FROM classroom_desk_skill_download_requests WHERE requested_at >= strftime('%Y-%m-%dT00:00:00Z','now')"),
+                database.query<{ count: number | string }>("SELECT count(*) AS count FROM classroom_desk_skill_download_requests WHERE requested_at >= strftime('%Y-%m-01T00:00:00Z','now')"),
+              ]);
+              const nonce = randomBytes(16).toString("base64");
+              const html = renderSkillPage({ total: Number(total.rows[0]?.count ?? 0), today: Number(today.rows[0]?.count ?? 0), month: Number(month.rows[0]?.count ?? 0) }).replace("<script>(()=>", `<script nonce="${nonce}">(()=>`);
+              res.setHeader("Content-Security-Policy", `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; frame-ancestors 'none'`);
+              return res.type("html").send(html);
+            } catch {
+              return res.status(503).type("text").send("Skill Download Center is temporarily unavailable.");
+            }
+          });
+          routeApp.get("/api/skills/classroom-desk/stats", async (_req, res) => {
+            try {
+              const [total, today, month] = await Promise.all([
+                database.query<{ count: number | string }>("SELECT count(*) AS count FROM classroom_desk_skill_download_requests"),
+                database.query<{ count: number | string }>("SELECT count(*) AS count FROM classroom_desk_skill_download_requests WHERE requested_at >= strftime('%Y-%m-%dT00:00:00Z','now')"),
+                database.query<{ count: number | string }>("SELECT count(*) AS count FROM classroom_desk_skill_download_requests WHERE requested_at >= strftime('%Y-%m-01T00:00:00Z','now')"),
+              ]);
+              return res.json({ skill: "classroom-desk", version: SKILL_VERSION, checksumSha256: skillSha256(), total: Number(total.rows[0]?.count ?? 0), today: Number(today.rows[0]?.count ?? 0), month: Number(month.rows[0]?.count ?? 0), metric: "download_requests", uniqueUsers: null });
+            } catch {
+              return res.status(503).json({ error: "stats_unavailable" });
+            }
+          });
+          routeApp.get("/api/skills/classroom-desk/download", async (_req, res) => {
+            const artifact = skillZip();
+            try {
+              await database.query("INSERT INTO classroom_desk_skill_download_requests (skill_version) VALUES ($1)", [SKILL_VERSION]);
+            } catch {
+              return res.status(503).type("text").send("The Skill download is temporarily unavailable. No request was counted.");
+            }
+            res.setHeader("Cache-Control", "no-store, no-transform");
+            res.setHeader("Content-Type", "application/zip");
+            res.setHeader("Content-Length", String(artifact.byteLength));
+            res.setHeader("Content-Disposition", `attachment; filename="classroom-desk-skill-${SKILL_VERSION}.zip"`);
+            res.setHeader("X-Classroom-Skill-Version", SKILL_VERSION);
+            res.setHeader("X-Classroom-Skill-SHA256", skillSha256());
+            return res.send(Buffer.from(artifact));
+          });
           registerInternalLink(routeApp,saasStore,bindings.INTERNAL_DELEGATION_SECRET,bindings.MCP_GRANDFATHERED_SUBJECT_HASHES,bindings.MCP_ACCESS_POLICY_SECRET);
           registerInternalConnectionStatus(routeApp, publicProvider, bindings.INTERNAL_DELEGATION_SECRET);
           registerWebsiteRoutes(routeApp, {
@@ -229,6 +281,7 @@ export default {
             razorpayKeySecret: bindings.RAZORPAY_KEY_SECRET,
             razorpayPlanIds: { student: bindings.RAZORPAY_STUDENT_PLAN_ID, teacher: bindings.RAZORPAY_TEACHER_PLAN_ID },
             billingEnabled: config.saasFlags?.billingUi === true,
+            promotionEnabled: config.saasFlags?.promotionEnabled === true && config.saasFlags?.enforceEntitlements === true,
             teacherFeaturesEnabled: config.saasFlags?.teacherFeatures === true,
             teacherDraftWritesEnabled: config.saasFlags?.teacherDraftWrites === true,
             referralRewardsEnabled: config.saasFlags?.referralRewards === true,
@@ -266,7 +319,7 @@ export default {
               const entitlement = await saasStore.entitlement(websiteUserId);
               if (!entitlement.allowed || entitlement.plan !== "teacher") return { state: "teacher_entitlement_required" as const };
               const scopes = await publicProvider.googleGrantScopes(mcpUserId);
-              if (!V2_TEACHER_REQUIRED_SCOPES.every(scope => scopes.includes(scope))) return { state: "authorization_required" as const };
+              if (!hasV2TeacherReadScopes(scopes)) return { state: "authorization_required" as const };
               try {
                 const auth = await publicProvider.googleAuthForUser(mcpUserId);
                 const overview = await getTeacherOverview({ ...createClients(auth), subject: mcpUserId, grantedScopes: scopes, teacherEntitled: true }, coursePageToken);
@@ -388,7 +441,8 @@ export default {
     try {
       const database = new D1SqlDatabase(bindings.DB);
       if (bindings.RAZORPAY_KEY_ID && bindings.RAZORPAY_KEY_SECRET && isSaaSReconciliationEnabled(bindings)) {
-        const billingStore = new SaaSStore(database, { referralRewardsEnabled: loadSaaSFeatureFlags(bindings).referralRewards });
+        const billingFlags = loadSaaSFeatureFlags(bindings);
+        const billingStore = new SaaSStore(database, { referralRewardsEnabled: billingFlags.referralRewards, promotionAccessEnabled: billingFlags.promotionEnabled === true && billingFlags.enforceEntitlements === true });
         const result = await reconcileRecentPayments(database, billingStore, new RazorpayClient(bindings.RAZORPAY_KEY_ID, bindings.RAZORPAY_KEY_SECRET),new Date(),{student:bindings.RAZORPAY_STUDENT_PLAN_ID,teacher:bindings.RAZORPAY_TEACHER_PLAN_ID});
         console[result.failed > 0 ? "warn" : "log"](JSON.stringify({ event: "billing_reconciliation", ...result }));
       }

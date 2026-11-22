@@ -4,11 +4,15 @@ import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const PRODUCTION_EXPECTATIONS = Object.freeze({
+  cloudflareAccountId: "3cb9e05df28d30c1113511bb956b8df8",
   workerName: "classroom-desk",
-  activeVersionId: "2080fc00-de39-43ac-a4e6-10e7512d46a6",
+  // Verified from `wrangler deployments list --name classroom-desk` on 2026-11-22:
+  // the Nov 14 deployment is the active 100%-traffic production version.
+  activeVersionId: "6aef1d30-8c2b-47da-9973-c35740804611",
   d1Name: "classroom-desk-db",
   d1Id: "805f756e-16ea-40e2-a032-335176793b8e",
   route: "classroom.jarvis404.com/*",
+  promotionCutoffUtc: "2026-12-31T18:30:00.000Z",
   compatibilityDate: "2026-10-02",
   compatibilityFlags: ["nodejs_compat"],
   secrets: [
@@ -18,7 +22,7 @@ export const PRODUCTION_EXPECTATIONS = Object.freeze({
     "V2_GOOGLE_OAUTH_CLIENT_SECRET", "V2_PUBLIC_AUTH_ENCRYPTION_KEY_B64",
   ],
   plainTextBindings: [
-    "SAAS_BILLING_ALLOWLIST_UUIDS", "SAAS_BILLING_UI_ENABLED", "SAAS_ENFORCE_ENTITLEMENTS",
+    "SAAS_BILLING_ALLOWLIST_UUIDS", "SAAS_BILLING_UI_ENABLED", "SAAS_ENFORCE_ENTITLEMENTS", "SAAS_PROMOTION_ENABLED",
     "SAAS_RECONCILIATION_ENABLED", "SAAS_REFERRAL_REWARDS_ENABLED", "SAAS_TEACHER_FEATURES_ENABLED",
     "V2_AUTH_TABLE", "V2_PICKER_CALLBACK_URL", "V2_PUBLIC_APP_ORIGIN", "V2_PUBLIC_OPERATOR_NAME",
     "V2_PUBLIC_SUPPORT_EMAIL",
@@ -60,11 +64,22 @@ function hasSafeMetadataShape(metadata) {
   const only = (value, allowed) => value && typeof value === "object" && !Array.isArray(value)
     && Object.keys(value).every((key) => allowed.includes(key));
   if (!only(metadata, [
-    "workerName", "activeVersionId", "trafficPercentage", "route", "compatibilityDate", "compatibilityFlags",
-    "d1", "secretNames", "plainTextBindingNames", "rateLimitBindingNames", "workersDev", "previewUrls", "keepVars",
+    "cloudflareAccountId", "cloudflareAccessVerified", "workerName", "activeVersionId", "trafficPercentage", "route", "compatibilityDate", "compatibilityFlags",
+    "d1", "secretNames", "plainTextBindingNames", "rateLimitBindingNames", "saasEnforceEntitlements", "saasPromotionEnabled", "grandfatheredAccess", "workersDev", "previewUrls", "keepVars",
   ])) return false;
   if (!only(metadata.d1, ["name", "id", "migrations"])) return false;
-  return only(metadata.d1.migrations, ["verified", "source", "applied", "pending"]);
+  if (!only(metadata.d1.migrations, ["verified", "source", "applied", "pending"])) return false;
+  return only(metadata.grandfatheredAccess, ["enabled", "frozenSubjectSetVerified", "rawHashesOmitted", "cutoffUtc", "cutoffBehaviorVerified", "suspendedDeletedDenied"]);
+}
+
+function grandfatheredAccessMatches(metadata) {
+  const policy = metadata?.grandfatheredAccess;
+  return policy?.enabled === true
+    && policy.frozenSubjectSetVerified === true
+    && policy.rawHashesOmitted === true
+    && policy.cutoffUtc === PRODUCTION_EXPECTATIONS.promotionCutoffUtc
+    && policy.cutoffBehaviorVerified === true
+    && policy.suspendedDeletedDenied === true;
 }
 
 function migrationLedgerMatches(metadata, candidateMigrationNames) {
@@ -117,6 +132,7 @@ export function evaluateReleasePreflight({ config, metadata, evidence, candidate
   const configRouteNames = (config?.routes ?? []).map((route) => route.pattern);
   const checks = [
     result("metadata contains names and settings only", hasSafeMetadataShape(metadata)),
+    result("observed Cloudflare account access", metadata?.cloudflareAccessVerified === true && metadata?.cloudflareAccountId === expected.cloudflareAccountId),
     result("candidate worker name", config?.name === expected.workerName),
     result("candidate production route", same(configRouteNames, [expected.route])),
     result("candidate D1 binding identity", configD1?.binding === "DB" && configD1?.database_name === expected.d1Name && configD1?.database_id === expected.d1Id),
@@ -129,6 +145,9 @@ export function evaluateReleasePreflight({ config, metadata, evidence, candidate
     result("observed D1 identity", metadata?.d1?.name === expected.d1Name && metadata?.d1?.id === expected.d1Id),
     result("observed secret binding names", same(metadata?.secretNames, expected.secrets)),
     result("observed retained variable names", same(metadata?.plainTextBindingNames, expected.plainTextBindings)),
+    result("server-side entitlement enforcement enabled", metadata?.saasEnforceEntitlements === true),
+    result("free-promotion feature enabled", metadata?.saasPromotionEnabled === true),
+    result("grandfathered-access bypass frozen and cutoff-bounded", grandfatheredAccessMatches(metadata)),
     result("observed rate limit binding names", same(metadata?.rateLimitBindingNames, expected.rateLimitBindings)),
     result("observed public endpoint and variable retention settings", metadata?.workersDev === false && metadata?.previewUrls === false && metadata?.keepVars === true),
     result("D1 migration ledger matches the candidate", migrationLedgerMatches(metadata, candidateMigrationNames)),
