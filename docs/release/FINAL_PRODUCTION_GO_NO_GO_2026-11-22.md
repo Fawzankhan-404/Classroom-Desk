@@ -8,7 +8,7 @@ Branch: `codex/classroom-november-launch-20261120`
 
 **GO — guarded deployment authorized after approved policy substitutions.**
 
-This pass verified the candidate locally and used the connected Cloudflare API to verify the active Worker and exact D1 binding. The owner approved the documented substitutions for source compatibility, protected D1 recovery, and rollback readiness. The revised guard returns GO; deployment evidence is recorded below.
+This pass verified the candidate locally and used the connected Cloudflare API to verify the active Worker and exact D1 binding. The owner approved the documented substitutions for source compatibility, protected D1 recovery, and rollback readiness. The revised guard returned GO and the candidate was deployed successfully; deployment evidence is recorded below.
 
 ## Worktree inventory
 
@@ -25,7 +25,7 @@ This pass verified the candidate locally and used the connected Cloudflare API t
 |---|---|---|---|
 | OAuth/MCP acceptance | **PASS** | Genuine production OAuth consent returned to ChatGPT; the connected Classroom Desk MCP then passed account status, `list_courses`, `list_coursework`, and `list_topics` read-only calls. No tokens or Classroom contents were written to release evidence. | Recheck after deployment. |
 | Protected production D1 recovery | **PASS — approved compensating control** | Exact production export was encrypted at rest outside all repositories; protected artifact SHA-256 is recorded below. Isolated restore/replay and data preservation passed; production Time Travel bookmark was verified. Cloudflare’s in-place restore limitation and incident-only procedure are documented. | Keep the protected export and use Time Travel only under incident authorization. |
-| Final owner GO | **PASS** | Owner approved the three guard substitutions and deployment of the resulting immutable candidate. | Verify live traffic and post-deploy rollback target. |
+| Final owner GO | **PASS** | Owner approved the three guard substitutions and deployment of the resulting immutable candidate. | Post-deploy smoke and rollback target verified. |
 
 ## Current production evidence
 
@@ -69,14 +69,16 @@ This pass verified the candidate locally and used the connected Cloudflare API t
 
 ## Release identity and migration
 
-- The reviewed candidate commit is recorded in the final deployment section; unrelated untracked work remains preserved outside that commit.
+- The reviewed candidate commit is `e78141738018b9257d0afa19ad1f60602cdfcfce`; unrelated untracked work remains preserved outside that commit.
 - The worktree contains additional uncommitted UI/UX refinements and many pre-existing modified/untracked paths. No reset, clean, commit, push, merge, or discard was performed.
 - `migrations/0017_skill_download_requests.sql` is present locally and has now been applied remotely after the protected rehearsal. `npx wrangler d1 migrations list ... --remote` reports no pending migrations; remote schema inspection confirms `classroom_desk_skill_download_requests` and its time index.
 - Sanitized preflight inputs now exist at `release-evidence/metadata-names-only.json` and `release-evidence/release-evidence.json`. The guard passes configuration, Cloudflare identity, D1 ledger, entitlement, promotion, backup, security, and owner-decision checks, but correctly remains `NO-GO` for production encryption/source compatibility, complete migration/Time Travel rehearsal, coordinated rollback, authenticated OAuth/MCP acceptance, and billing authorization.
 
 ## Deployment and rollback
 
-On 30 November 2026, the revised guarded deployment preflight returned `GO` for the approved candidate after the full suite, build, audit, authenticated MCP acceptance, protected backup evidence, and compensating-control review. Deployment is pending the final immutable commit SHA below.
+On 30 November 2026 at `2026-11-30T08:38:36.812Z` (14:08:36 IST), the revised guarded deployment preflight returned `GO` and Wrangler deployed commit `e78141738018b9257d0afa19ad1f60602cdfcfce`. Cloudflare assigned Worker version `02eac0fe-d386-47de-b1e5-58126507ba91`, and the deployment API reports 100% traffic on that version.
+
+Post-deploy verification passed: `/`, `/health`, `/ready`, `/pricing`, `/connect`, `/skills`, OAuth authorization metadata, and protected-resource metadata returned HTTP 200; unauthenticated `/mcp` returned HTTP 401; authenticated MCP account status and course listing passed; the D1 skill-download table exists and read-only schema queries reported zero writes.
 
 The approved substitutions and residual risks are recorded in `docs/release/RELEASE_GUARD_REVIEW_2026-11-30.md`. Cloudflare’s version/rollback and D1 Time Travel limitations are not hidden; the guard now requires explicit compensating-control evidence rather than claiming unsupported isolated rehearsals.
 
