@@ -2,7 +2,7 @@
   "cloudflareAccountId": "3cb9e05df28d30c1113511bb956b8df8",
   "cloudflareAccessVerified": true,
   "workerName": "classroom-desk",
-  "activeVersionId": "6aef1d30-8c2b-47da-9973-c35740804611",
+  "activeVersionId": "02eac0fe-d386-47de-b1e5-58126507ba91",
   "trafficPercentage": 100,
   "route": "classroom.jarvis404.com/*",
   "compatibilityDate": "2026-10-02",

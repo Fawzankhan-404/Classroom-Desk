@@ -12,6 +12,7 @@ const goodConfig = () => ({
   compatibility_date: PRODUCTION_EXPECTATIONS.compatibilityDate,
   compatibility_flags: [...PRODUCTION_EXPECTATIONS.compatibilityFlags],
   keep_vars: true,
+  vars: { SAAS_PROMOTION_ENABLED: "true", SAAS_ENFORCE_ENTITLEMENTS: "true" },
   workers_dev: false,
   preview_urls: false,
   secrets: { required: [...PRODUCTION_EXPECTATIONS.secrets] },
@@ -94,7 +95,7 @@ const goodEvidence = () => ({
 
 describe("production release preflight", () => {
   it("tracks the verified active production deployment rather than the stale upload baseline", () => {
-    expect(PRODUCTION_EXPECTATIONS.activeVersionId).toBe("6aef1d30-8c2b-47da-9973-c35740804611");
+    expect(PRODUCTION_EXPECTATIONS.activeVersionId).toBe("02eac0fe-d386-47de-b1e5-58126507ba91");
   });
 
   it("reads only ordered SQL migration filenames from the configured candidate directory", async () => {

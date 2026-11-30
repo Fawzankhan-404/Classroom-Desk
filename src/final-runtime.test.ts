@@ -7,7 +7,10 @@ describe("self-hosted Worker configuration", () => {
       vars?: Record<string, string>;
     };
     expect(config.keep_vars).toBe(true);
-    expect(config.vars).toEqual({});
+    expect(config.vars).toMatchObject({
+      SAAS_PROMOTION_ENABLED: "true",
+      SAAS_ENFORCE_ENTITLEMENTS: "true",
+    });
   });
 
   it("uses placeholders and has no live route or production database binding", () => {

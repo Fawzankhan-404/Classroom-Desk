@@ -24,7 +24,7 @@
     "residualRiskAcknowledged": true
   },
   "rollbackReadiness": {
-    "previousWorkerVersionId": "6aef1d30-8c2b-47da-9973-c35740804611",
+    "previousWorkerVersionId": "02eac0fe-d386-47de-b1e5-58126507ba91",
     "previousWorkerVersionRetained": true,
     "historicalRollbackObserved": true,
     "additiveMigrationCompatibilityVerified": true,
@@ -43,7 +43,7 @@
     "reappliedMigrationNames": []
   },
   "rollbackPrerequisites": {
-    "previousWorkerVersionId": "6aef1d30-8c2b-47da-9973-c35740804611",
+    "previousWorkerVersionId": "02eac0fe-d386-47de-b1e5-58126507ba91",
     "previousWorkerVersionRetained": true,
     "isolatedWorkerRollbackPassed": false,
     "protectedD1BackupRestorePassed": true,

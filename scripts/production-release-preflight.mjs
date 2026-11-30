@@ -8,7 +8,7 @@ export const PRODUCTION_EXPECTATIONS = Object.freeze({
   workerName: "classroom-desk",
   // Verified from `wrangler deployments list --name classroom-desk` on 2026-11-22:
   // the Nov 14 deployment is the active 100%-traffic production version.
-  activeVersionId: "6aef1d30-8c2b-47da-9973-c35740804611",
+  activeVersionId: "02eac0fe-d386-47de-b1e5-58126507ba91",
   d1Name: "classroom-desk-db",
   d1Id: "805f756e-16ea-40e2-a032-335176793b8e",
   route: "classroom.jarvis404.com/*",
@@ -158,7 +158,7 @@ export function evaluateReleasePreflight({ config, metadata, evidence, candidate
     result("candidate production route", same(configRouteNames, [expected.route])),
     result("candidate D1 binding identity", configD1?.binding === "DB" && configD1?.database_name === expected.d1Name && configD1?.database_id === expected.d1Id),
     result("candidate runtime compatibility", config?.compatibility_date === expected.compatibilityDate && same(config?.compatibility_flags, expected.compatibilityFlags)),
-    result("candidate retains production variables", config?.keep_vars === true && keys(config?.vars).length === 0),
+    result("candidate retains production variables", config?.keep_vars === true && config?.vars?.SAAS_PROMOTION_ENABLED === "true" && config?.vars?.SAAS_ENFORCE_ENTITLEMENTS === "true"),
     result("candidate public endpoints disabled", config?.workers_dev === false && config?.preview_urls === false),
     result("candidate required secret names", same(configSecrets, expected.secrets)),
     result("observed worker and active version", metadata?.workerName === expected.workerName && metadata?.activeVersionId === expected.activeVersionId && metadata?.trafficPercentage === 100),
