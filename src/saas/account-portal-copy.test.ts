@@ -72,6 +72,20 @@ describe("account portal customer-facing copy", () => {
     expect(html).toContain("Connect or reconnect Google Classroom");
   });
 
+  it("explains free promotional access without changing an existing paid subscription", () => {
+    const paidThrough = new Date("2026-12-15T00:00:00.000Z");
+    const html = renderSubscription(overview({
+      entitlement: { allowed: true, reason: "active_subscription", plan: "student", expiresAt: paidThrough },
+      history: { trialStatus: "eligible", trialExpiresAt: null, subscriptions: [{ plan: "student", status: "active", paidThrough, providerSubscriptionId: "sub_existing" }], grants: [], referralsMade: 0, referralsReceived: 0 },
+    }), true, true, new Date("2026-12-01T00:00:00.000Z"), true);
+    expect(html).toContain("Existing subscriptions and payment authorizations remain unchanged.");
+    expect(html).toContain("Paid-through access takes priority");
+    expect(html).toContain("No existing subscription is cancelled");
+    expect(html).toContain('action="/api/billing/subscription/cancel"');
+    expect(html).not.toContain('data-checkout="student"');
+    expect(html).not.toContain('data-checkout="teacher"');
+  });
+
   it("states the existing referral qualification rules without adding unsupported rewards", () => {
     const html = renderReferrals(user, { code: "reviewer-code", total: 0, pending: 0, qualified: 0, rewards: 0, extraDays: 0 }, true, "https://classroom.jarvis404.com");
     expect(html).toContain("Earn 30 bonus days for every two qualifying referrals");

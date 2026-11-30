@@ -29,7 +29,7 @@ This verifies local Workerd behavior. No remote Worker deployment or production 
 
 ## Independent source review
 
-Reviewed authentication and identity binding, OAuth state/PKCE and callback handling, token storage/rotation, MCP authorization, Google Picker authorization, account/session isolation, billing authorization, external requests, redirect handling, teacher-demo boundaries, and PDF retrieval.
+Reviewed authentication and identity binding, OAuth state/PKCE and callback handling, token storage/rotation, MCP authorization, Google Picker authorization, account/session isolation, billing authorization, external requests, redirect handling, teacher authorization boundaries, and PDF retrieval.
 
 Files reviewed directly or in the independent source review:
 

@@ -1,8 +1,9 @@
 import fs from "node:fs/promises";
 import http from "node:http";
 import path from "node:path";
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { OAuth2Client } from "googleapis-common";
+import { googleAuthLibrary, OAuth2Client } from "googleapis-common";
 import open from "open";
 import { paths, SCOPES } from "./config.js";
 
@@ -74,15 +75,30 @@ async function authorize(clientId: string, clientSecret: string): Promise<OAuth2
       }
       const redirectUri = `http://127.0.0.1:${address.port}/oauth2callback`;
       const client = new OAuth2Client(clientId, clientSecret, redirectUri);
-      const url = client.generateAuthUrl({ access_type: "offline", prompt: "consent", scope: [...SCOPES] });
+      const state = createOAuthState();
+      let authorizationRequest: { url: string; codeVerifier: string };
+      try {
+        authorizationRequest = await createAuthorizationRequest(client, state);
+      } catch (error) {
+        server.close();
+        reject(error);
+        return;
+      }
+      const { url, codeVerifier } = authorizationRequest;
       server.on("request", async (request, response) => {
         try {
           const incoming = new URL(request.url ?? "/", redirectUri);
           const code = incoming.searchParams.get("code");
           const error = incoming.searchParams.get("error");
+          if (!hasExpectedOAuthState(state, incoming.searchParams.get("state"))) {
+            response.writeHead(400, { "Content-Type": "text/plain; charset=utf-8" }).end("Authorization response was not valid.");
+            server.close();
+            reject(new Error("OAuth state validation failed."));
+            return;
+          }
           if (error) throw new Error(`Google authorization was denied: ${error}`);
           if (!code) { response.writeHead(400).end("Missing authorization code."); return; }
-          const { tokens } = await client.getToken(code);
+          const { tokens } = await exchangeAuthorizationCode(client, code, codeVerifier);
           client.setCredentials(tokens);
           response.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" }).end("Authorization complete. You can close this tab.");
           server.close();
@@ -102,6 +118,35 @@ async function authorize(clientId: string, clientSecret: string): Promise<OAuth2
       }
     });
   });
+}
+
+export function createOAuthState(): string {
+  return randomBytes(32).toString("base64url");
+}
+
+export function hasExpectedOAuthState(expected: string, received: string | null): boolean {
+  if (!received) return false;
+  const expectedBytes = Buffer.from(expected, "utf8");
+  const receivedBytes = Buffer.from(received, "utf8");
+  return expectedBytes.length === receivedBytes.length && timingSafeEqual(expectedBytes, receivedBytes);
+}
+
+export async function createAuthorizationRequest(client: OAuth2Client, state: string): Promise<{ url: string; codeVerifier: string }> {
+  const { codeVerifier, codeChallenge } = await client.generateCodeVerifierAsync();
+  if (!codeChallenge) throw new Error("Could not create the PKCE challenge for local Google authorization.");
+  const url = client.generateAuthUrl({
+    access_type: "offline",
+    prompt: "consent",
+    scope: [...SCOPES],
+    state,
+    code_challenge: codeChallenge,
+    code_challenge_method: googleAuthLibrary.CodeChallengeMethod.S256,
+  });
+  return { url, codeVerifier };
+}
+
+export async function exchangeAuthorizationCode(client: OAuth2Client, code: string, codeVerifier: string): Promise<{ tokens: OAuth2Client["credentials"] }> {
+  return client.getToken({ code, codeVerifier });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -46,15 +46,16 @@ export interface EntitlementGrant {
 
 export interface EntitlementInput {
   now: Date;
-  user: Pick<SaaSUser, "status">;
+  user: Pick<SaaSUser, "status"> & Partial<Pick<SaaSUser, "role">>;
   trial?: TrialRecord | null;
   subscriptions?: SubscriptionRecord[];
   grants?: EntitlementGrant[];
+  promotionEnabled?: boolean;
 }
 
 export interface EffectiveEntitlement {
   allowed: boolean;
-  reason: "active_subscription" | "active_trial" | "active_grant" | "suspended" | "deleted" | "expired" | "none";
+  reason: "active_subscription" | "active_trial" | "active_grant" | "active_promotion" | "suspended" | "deleted" | "expired" | "none";
   plan: Plan | null;
   expiresAt: Date | null;
 }

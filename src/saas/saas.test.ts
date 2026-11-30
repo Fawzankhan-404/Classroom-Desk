@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CAMPAIGN_END_ISO, TRIAL_DURATION_MS, isTrialPurchaseOpen, planPricePaise, trialExpiry } from "./campaign.js";
+import { CAMPAIGN_END_ISO, PROMOTION_END_UTC, TRIAL_DURATION_MS, isPromotionOpen, isTrialPurchaseOpen, planPricePaise, trialExpiry } from "./campaign.js";
 import { resolveEntitlement } from "./entitlements.js";
 import { acceptWebhook, verifyCheckoutSignature } from "./razorpay.js";
 import { qualifiesReferral, referralRewardCount } from "./referrals.js";
@@ -33,6 +33,26 @@ describe("Classroom Desk SaaS rules", () => {
     const expiry = new Date("2026-11-01T00:00:00Z");
     expect(resolveEntitlement({ now, user, subscriptions: [{ id: "s", userId: "u", plan: "teacher", status: "cancelled", paidThrough: expiry, cancelledAt: now, providerSubscriptionId: null }] })).toMatchObject({ allowed: true, plan: "teacher" });
     expect(resolveEntitlement({ now, user: { status: "suspended" } })).toMatchObject({ allowed: false, reason: "suspended" });
+  });
+  it("grants only bounded, role-based promotional access after paid entitlements", () => {
+    const launch = new Date("2026-11-20T12:00:00.000Z");
+    const student = { status: "active" as const, role: "STUDENT" as const };
+    const teacher = { status: "active" as const, role: "TEACHER" as const };
+    expect(isPromotionOpen(new Date("2026-12-31T18:29:59.999Z"))).toBe(true);
+    expect(isPromotionOpen(new Date(PROMOTION_END_UTC))).toBe(false);
+    expect(resolveEntitlement({ now: launch, user: student, promotionEnabled: true })).toMatchObject({
+      allowed: true, reason: "active_promotion", plan: "student", expiresAt: new Date(PROMOTION_END_UTC),
+    });
+    expect(resolveEntitlement({ now: launch, user: teacher, promotionEnabled: true })).toMatchObject({ allowed: true, reason: "active_promotion", plan: "teacher" });
+    expect(resolveEntitlement({ now: launch, user: student, promotionEnabled: false }).allowed).toBe(false);
+    expect(resolveEntitlement({ now: launch, user: { status: "active", role: "SUPER_ADMIN" }, promotionEnabled: true }).allowed).toBe(false);
+    expect(resolveEntitlement({ now: launch, user: { status: "suspended", role: "STUDENT" }, promotionEnabled: true })).toMatchObject({ allowed: false, reason: "suspended" });
+    expect(resolveEntitlement({ now: new Date(PROMOTION_END_UTC), user: student, promotionEnabled: true }).allowed).toBe(false);
+
+    const paidThrough = new Date("2026-11-25T00:00:00.000Z");
+    expect(resolveEntitlement({ now: launch, user: student, promotionEnabled: true, subscriptions: [{ id: "paid", userId: "u", plan: "student", status: "active", paidThrough, cancelledAt: null, providerSubscriptionId: "sub_paid" }] }))
+      .toMatchObject({ allowed: true, reason: "active_subscription", plan: "student", expiresAt: paidThrough });
+    expect(resolveEntitlement({ now: paidThrough, user: student, promotionEnabled: true }).reason).toBe("active_promotion");
   });
   it("awards one referral reward per two counted referrals", () => {
     expect(referralRewardCount({ qualifiedCount: 4, rewardsGranted: 1 })).toBe(1);

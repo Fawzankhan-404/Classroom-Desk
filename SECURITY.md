@@ -8,7 +8,7 @@ Do not open a public issue for a suspected vulnerability or include private Clas
 
 Classroom Desk handles Google OAuth, MCP authorization, account linking, and Classroom data. Changes must preserve state and PKCE validation, single-use authorization codes, refresh-token rotation, secure session handling, same-origin mutation checks, account isolation, and server-verified Google permissions.
 
-Selecting Teacher is a dashboard preference, not an authorization grant. The current teacher assessment is synthetic-only. Gradebook writeback is disabled.
+Selecting Teacher is a dashboard preference, not an authorization grant. Teacher course, roster, coursework, and submission reads may use real Google Classroom data only after the account has the required Teacher entitlement and read-only Google scopes, and Google verifies teacher access for each course. Teacher assessment and reviewer demonstrations must use synthetic course data. Grade writeback and student-work submission are disabled. When the separately gated draft feature is enabled, explicitly confirmed operations may create or update unpublished assignment drafts; they do not publish coursework or write grades.
 
 ## Sensitive files
 

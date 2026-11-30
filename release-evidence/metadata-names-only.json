@@ -1,0 +1,29 @@
+{
+  "cloudflareAccountId": "3cb9e05df28d30c1113511bb956b8df8",
+  "cloudflareAccessVerified": true,
+  "workerName": "classroom-desk",
+  "activeVersionId": "6aef1d30-8c2b-47da-9973-c35740804611",
+  "trafficPercentage": 100,
+  "route": "classroom.jarvis404.com/*",
+  "compatibilityDate": "2026-10-02",
+  "compatibilityFlags": ["nodejs_compat"],
+  "d1": {
+    "name": "classroom-desk-db",
+    "id": "805f756e-16ea-40e2-a032-335176793b8e",
+    "migrations": {
+      "verified": true,
+      "source": "wrangler d1 migrations list",
+      "applied": ["0001_classroom_desk.sql", "0002_d1_link_claims.sql", "0003_d1_admin_operation_markers.sql", "0004_d1_unique_trial_orders.sql", "0005_d1_billing_operation_markers.sql", "0006_d1_reconciliation_claims.sql", "0007_saas_profile_privacy.sql", "0008_unified_oauth_accounts.sql", "0009_dashboard_preference.sql", "0010_user_experience_preferences.sql", "0011_subscription_creation_reservations.sql", "0012_payment_refund_totals.sql", "0013_legacy_account_recovery.sql", "0014_legacy_account_recovery_review.sql", "0015_detached_google_identities.sql", "0016_owner_authorized_authentication_reset.sql", "0017_skill_download_requests.sql"],
+      "pending": []
+    }
+  },
+  "secretNames": ["INTERNAL_DELEGATION_SECRET", "MCP_ACCESS_POLICY_SECRET", "MCP_GRANDFATHERED_SUBJECT_HASHES", "MCP_HANDOFF_SIGNING_SECRET", "RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_STUDENT_PLAN_ID", "RAZORPAY_TEACHER_PLAN_ID", "RAZORPAY_WEBHOOK_SECRET", "V2_GOOGLE_OAUTH_CLIENT_ID", "V2_GOOGLE_OAUTH_CLIENT_SECRET", "V2_PUBLIC_AUTH_ENCRYPTION_KEY_B64"],
+  "plainTextBindingNames": ["SAAS_BILLING_ALLOWLIST_UUIDS", "SAAS_BILLING_UI_ENABLED", "SAAS_ENFORCE_ENTITLEMENTS", "SAAS_PROMOTION_ENABLED", "SAAS_RECONCILIATION_ENABLED", "SAAS_REFERRAL_REWARDS_ENABLED", "SAAS_TEACHER_FEATURES_ENABLED", "V2_AUTH_TABLE", "V2_PICKER_CALLBACK_URL", "V2_PUBLIC_APP_ORIGIN", "V2_PUBLIC_OPERATOR_NAME", "V2_PUBLIC_SUPPORT_EMAIL"],
+  "rateLimitBindingNames": ["V2_AUTH_RATE_LIMIT", "V2_PUBLIC_RATE_LIMIT"],
+  "saasEnforceEntitlements": true,
+  "saasPromotionEnabled": true,
+  "grandfatheredAccess": {"enabled": true, "frozenSubjectSetVerified": true, "rawHashesOmitted": true, "cutoffUtc": "2026-12-31T18:30:00.000Z", "cutoffBehaviorVerified": true, "suspendedDeletedDenied": true},
+  "workersDev": false,
+  "previewUrls": false,
+  "keepVars": true
+}

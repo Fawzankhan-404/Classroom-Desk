@@ -1,4 +1,5 @@
 import type { EffectiveEntitlement, EntitlementInput, Plan } from "./types.js";
+import { isPromotionOpen, PROMOTION_END_UTC } from "./campaign.js";
 
 export function resolveEntitlement(input: EntitlementInput): EffectiveEntitlement {
   const { now, user } = input;
@@ -19,6 +20,10 @@ export function resolveEntitlement(input: EntitlementInput): EffectiveEntitlemen
     .filter((item) => !item.revokedAt && item.startsAt.getTime() <= now.getTime() && item.expiresAt.getTime() > now.getTime())
     .sort((a, b) => b.expiresAt.getTime() - a.expiresAt.getTime())[0];
   if (grant) return active("active_grant", grant.plan, grant.expiresAt);
+  const rolePlan: Plan | null = input.user.role === "STUDENT" ? "student" : input.user.role === "TEACHER" ? "teacher" : null;
+  if (input.promotionEnabled === true && rolePlan && isPromotionOpen(now)) {
+    return active("active_promotion", rolePlan, new Date(PROMOTION_END_UTC));
+  }
   return { allowed: false, reason: "expired", plan: null, expiresAt: null };
 }
 

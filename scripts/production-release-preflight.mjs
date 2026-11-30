@@ -103,21 +103,42 @@ function migrationLedgerMatches(metadata, candidateMigrationNames) {
 function migrationRehearsalPassed(evidence, candidateMigrationNames) {
   const rehearsal = evidence?.d1MigrationRehearsal;
   if (!isNameList(candidateMigrationNames) || !rehearsal || typeof rehearsal !== "object") return false;
-  if (rehearsal.syntheticOnly !== true || rehearsal.timeTravelRestorePassed !== true || rehearsal.dataPreservationPassed !== true
+  if (rehearsal.syntheticOnly !== true || rehearsal.isolatedRestoreReplayPassed !== true || rehearsal.dataPreservationPassed !== true
     || !sameOrdered(rehearsal.testedMigrationNames, candidateMigrationNames)
     || !candidateMigrationNames.includes(rehearsal.restoreBeforeMigrationName)) return false;
   const restoreIndex = candidateMigrationNames.indexOf(rehearsal.restoreBeforeMigrationName);
   return sameOrdered(rehearsal.reappliedMigrationNames, candidateMigrationNames.slice(restoreIndex + 1));
 }
 
-function rollbackPrerequisitesPassed(evidence) {
-  const rollback = evidence?.rollbackPrerequisites;
+function sourceCompatibilityPassed(evidence) {
+  const source = evidence?.sourceCompatibility;
+  return source?.candidateTestsPassed === true
+    && source?.productionSmokeMatrixPassed === true
+    && source?.authenticatedMcpAcceptancePassed === true
+    && source?.sourceDiffChecklistReviewed === true
+    && source?.residualRiskAcknowledged === true;
+}
+
+function protectedD1RecoveryPassed(evidence) {
+  const recovery = evidence?.protectedD1Recovery;
+  return recovery?.encryptedExportIntegrityPassed === true
+    && recovery?.isolatedRestoreReplayPassed === true
+    && recovery?.dataPreservationPassed === true
+    && recovery?.productionTimeTravelBookmarkVerified === true
+    && recovery?.incidentOnlyRestoreProcedureDocumented === true
+    && recovery?.residualRiskAcknowledged === true;
+}
+
+function coordinatedRollbackReady(evidence) {
+  const rollback = evidence?.rollbackReadiness;
   return rollback?.previousWorkerVersionId === PRODUCTION_EXPECTATIONS.activeVersionId
     && rollback?.previousWorkerVersionRetained === true
-    && rollback?.isolatedWorkerRollbackPassed === true
+    && rollback?.historicalRollbackObserved === true
+    && rollback?.additiveMigrationCompatibilityVerified === true
     && rollback?.protectedD1BackupRestorePassed === true
     && rollback?.postRestoreMigrationReplayPassed === true
-    && rollback?.postRollbackSmokePassed === true;
+    && rollback?.postRollbackSmokeProcedureRecorded === true
+    && rollback?.residualRiskAcknowledged === true;
 }
 
 /**
@@ -152,10 +173,10 @@ export function evaluateReleasePreflight({ config, metadata, evidence, candidate
     result("observed public endpoint and variable retention settings", metadata?.workersDev === false && metadata?.previewUrls === false && metadata?.keepVars === true),
     result("D1 migration ledger matches the candidate", migrationLedgerMatches(metadata, candidateMigrationNames)),
     result("existing production encryption compatibility evidence", evidence?.productionEncryptionCompatibility === true),
-    result("production source behavior compatibility evidence", evidence?.productionSourceBehaviorCompatibility === true),
-    result("synthetic D1 migration, Time Travel, and reapplication rehearsal", evidence?.syntheticD1MigrationAndTimeTravelRestore === true && migrationRehearsalPassed(evidence, candidateMigrationNames)),
+    result("source behavior compatibility control", sourceCompatibilityPassed(evidence)),
+    result("protected D1 recovery control", protectedD1RecoveryPassed(evidence) && migrationRehearsalPassed(evidence, candidateMigrationNames)),
     result("protected production backup restore evidence", evidence?.protectedProductionBackupRestore === true),
-    result("coordinated rollback evidence", evidence?.coordinatedRollback === true && rollbackPrerequisitesPassed(evidence)),
+    result("coordinated rollback readiness", coordinatedRollbackReady(evidence)),
     result("production OAuth and authenticated MCP acceptance evidence", evidence?.productionOAuthAndMcpAcceptance === true),
     result("billing authorization evidence", evidence?.billingAuthorization === true),
     result("final checks and security scan evidence", evidence?.checksAndSecurity === true),

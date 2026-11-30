@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { createServer as createNetServer } from "node:net";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { createPublicApp } from "../public/http.js";
 import { MemoryPublicAuthStore } from "../public/store.js";
@@ -9,6 +10,8 @@ const subject = "9f0102e3-12a3-4b56-8d90-123456789012";
 const protectedTools = [
   "list_courses", "list_coursework", "read_teacher_attachment",
   "save_assignment_pdf", "my_submissions", "confirm_turn_in",
+  "teacher_classroom_courses", "teacher_coursework", "teacher_course_roster", "teacher_coursework_submissions",
+  "teacher_create_coursework_draft", "teacher_update_coursework_draft",
 ];
 
 function callTool(name: string, id: number, args: Record<string, unknown> = {}) {
@@ -19,11 +22,19 @@ function notifyTool(name: string) {
   return { jsonrpc: "2.0", method: "tools/call", params: { name, arguments: {} } };
 }
 
-async function fixture(withGoogleGrant = true) {
-  const origin = new URL("http://127.0.0.1");
+async function fixture(withGoogleGrant = true, tokenCatalog: "full" | "student" = "full") {
+  const probe = createNetServer();
+  await new Promise<void>(resolve => probe.listen(0, "127.0.0.1", resolve));
+  const port = (probe.address() as { port: number }).port;
+  await new Promise<void>((resolve, reject) => probe.close(error => error ? reject(error) : resolve()));
+  const origin = new URL(`http://127.0.0.1:${port}`);
   const store = new MemoryPublicAuthStore();
   await store.putAccess({
     token: "test-access", clientId: "test-client", userId: subject,
+    scopes: [MCP_SCOPE], resource: new URL(tokenCatalog === "student" ? "/mcp/student" : "/mcp", origin), expiresAt: Date.now() + 60_000,
+  });
+  if (tokenCatalog === "student") await store.putAccess({
+    token: "full-resource-access", clientId: "test-client", userId: subject,
     scopes: [MCP_SCOPE], resource: new URL("/mcp", origin), expiresAt: Date.now() + 60_000,
   });
   if (withGoogleGrant) {
@@ -39,9 +50,10 @@ async function fixture(withGoogleGrant = true) {
     expect(userId).toBe(subject);
     return access;
   });
-  const factory = vi.fn(async () => {
+  const factory = vi.fn(async (_auth: unknown, _userId: string, catalogMode: "full" | "student" = "full") => {
     const mcp = new McpServer({ name: "batch-security-fixture", version: "1" });
-    for (const name of protectedTools) {
+    const names = catalogMode === "student" ? ["list_courses", "list_coursework", "my_submissions"] : protectedTools;
+    for (const name of names) {
       mcp.registerTool(name, { inputSchema: {} }, async () => {
         called(name);
         return { content: [{ type: "text", text: "authorized-fixture" }] };
@@ -54,14 +66,15 @@ async function fixture(withGoogleGrant = true) {
     return mcp;
   });
   const { app, closeSessions } = createPublicApp({
-    origin, mcpResource: new URL("/mcp", origin), googleClientId: "fixture",
+    origin, mcpResource: new URL("/mcp", origin), studentMcpResource: new URL("/mcp/student", origin), googleClientId: "fixture",
     googleClientSecret: "fixture", googleCallbackUrl: new URL("/oauth/google/callback", origin).href,
     production: true, port: 0,
     saasFlags: { billingUi: false, teacherFeatures: false, teacherDraftWrites: false, referralRewards: false, enforceEntitlements: true },
   }, store, undefined, undefined, undefined, { entitlementCheck: policy, mcpFactory: factory });
-  const server = app.listen(0, "127.0.0.1");
+  const server = app.listen(port, "127.0.0.1");
   await new Promise<void>(resolve => server.once("listening", resolve));
-  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/mcp`;
+  const url = `${origin.origin}/mcp`;
+  const studentUrl = `${origin.origin}/mcp/student`;
   // Real HTTP and the installed SDK transport; only Google/tool behavior is synthetic.
   const send = (body: unknown, headers: Record<string, string> = {}) => fetch(url, {
     method: "POST",
@@ -71,8 +84,16 @@ async function fixture(withGoogleGrant = true) {
     },
     body: JSON.stringify(body), signal: AbortSignal.timeout(3_000),
   });
+  const sendStudent = (body: unknown, headers: Record<string, string> = {}) => fetch(studentUrl, {
+    method: "POST",
+    headers: {
+      authorization: "Bearer test-access", "content-type": "application/json",
+      accept: "application/json, text/event-stream", ...headers,
+    },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(3_000),
+  });
   return {
-    send, called, paired, policy, factory,
+    send, sendStudent, called, paired, policy, factory, origin,
     setAccess: (value: typeof access) => { access = value; },
     close: async () => {
       await closeSessions();
@@ -95,6 +116,33 @@ async function expectDeniedBatch(response: Response, ids: number[], reason: stri
 }
 
 describe("MCP batch security through actual local HTTP and SDK transport", () => {
+  it("isolates the student endpoint by OAuth resource and server-side catalog", async () => {
+    const ctx = await fixture(true, "student");
+    try {
+      ctx.setAccess({ allowed: true, reason: "active_subscription" });
+      const metadata = await fetch(`${ctx.origin.origin}/.well-known/oauth-protected-resource/mcp/student`);
+      const metadataBody = await metadata.text();
+      expect(metadata.status, metadataBody).toBe(200);
+      expect(JSON.parse(metadataBody)).toMatchObject({ resource: `${ctx.origin.origin}/mcp/student` });
+
+      const listing = await ctx.sendStudent({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+      expect(listing.status).toBe(200);
+      const listingBody = await listing.json() as { result: { tools: Array<{ name: string }> } };
+      const names = listingBody.result.tools.map(tool => tool.name).sort();
+      expect(names).toEqual(["classroom_desk_help", "classroom_desk_status", "link_website_account", "list_courses", "list_coursework", "my_submissions"].sort());
+      expect(ctx.factory).toHaveBeenCalledWith(expect.anything(), subject, "student");
+
+      const blockedByCatalog = await ctx.sendStudent(callTool("teacher_coursework", 2, { courseId: "synthetic-course" }));
+      expect(blockedByCatalog.status).toBe(200);
+      expect(await blockedByCatalog.json()).toMatchObject({ result: { isError: true } });
+      expect(ctx.called).not.toHaveBeenCalled();
+
+      const cannotUseLegacyEndpoint = await ctx.send({ jsonrpc: "2.0", id: 3, method: "tools/list" });
+      expect(cannotUseLegacyEndpoint.status).toBe(401);
+      const legacyTokenCannotUseStudentEndpoint = await ctx.sendStudent({ jsonrpc: "2.0", id: 4, method: "tools/list" }, { authorization: "Bearer full-resource-access" });
+      expect(legacyTokenCannotUseStudentEndpoint.status).toBe(401);
+    } finally { await ctx.close(); }
+  });
   it.each(["none", "expired", "payment_pending", "refunded", "suspended", "deleted"])(
     "denies all protected batch members for %s access before factory or callbacks execute",
     async reason => {
@@ -203,7 +251,7 @@ describe("MCP batch security through actual local HTTP and SDK transport", () =>
       const results = await response.json() as Array<{ id: number }>;
       expect(Array.isArray(results)).toBe(true);
       expect(results).toHaveLength(batch.length);
-      expect(results.map(result => result.id).sort()).toEqual(batch.map(request => request.id));
+      expect(results.map(result => result.id).sort((a, b) => a - b)).toEqual(batch.map(request => request.id).sort((a, b) => a - b));
       for (const result of results) {
         expect(result).toMatchObject({ result: { content: [{ type: "text", text: "authorized-fixture" }] } });
       }

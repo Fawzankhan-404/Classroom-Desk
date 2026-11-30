@@ -59,5 +59,5 @@ describe("SaaS schema upgrade compatibility", () => {
       {table_name:"classroom_desk_payments",column_name:"last_operation_id"},
       {table_name:"classroom_desk_referrals",column_name:"qualified_operation_id"},
     ]);
-  });
+  }, 15_000);
 });

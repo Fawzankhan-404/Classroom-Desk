@@ -34,7 +34,7 @@ The repository contains a TypeScript application with a web experience, MCP tool
 | Experience | What it includes | Data and action boundary |
 |---|---|---|
 | **Student** | Supported course, coursework, deadline, announcement, material, and personal submission information. | Results depend on the connected Google account, its permissions, and course membership. A Drive-file action requires an explicit request and does not submit work to Classroom. |
-| **Teacher dashboard** | A rubric and six sample responses with evidence-based draft marks, review flags, and local demo approval. | The assessment workspace uses synthetic records labeled **DEMO**. Demo approval never changes a real grade. |
+| **Teacher dashboard** | Teacher views remain subject to server-side authorization and Google-confirmed course access. | The current release does not expose a grading or assessment workspace. |
 | **Teacher Classroom access** | Separate teacher operations are available only when the account has the required Google authorization and Google confirms the relevant course role. | Choosing Teacher changes the dashboard preference; it does not grant teacher access. Availability depends on deployment configuration and consent. |
 | **Gradebook** | No automatic grade publication. | Google Classroom gradebook writeback is disabled. |
 
@@ -51,8 +51,6 @@ flowchart LR
   G --> W
   A --> M
   W --> P[Account preferences and session]
-  W --> D[Synthetic teacher assessment demo]
-  D -. DEMO only; no grade writeback .-> A
 ```
 
 Google authorization, Classroom permissions, and the Student/Teacher dashboard preference are separate controls. The preference is not an authorization boundary.
@@ -107,7 +105,7 @@ Deployment options have different bindings and storage requirements. Use only th
 - Classroom data access is scoped to the connected account and the permissions Google grants.
 - Selecting Teacher does not grant a Google role, scope, or course membership.
 - Teacher-only requests require server-side authorization and Google-confirmed course access.
-- Synthetic assessment records stay separate from real submissions; approval is local to the demo.
+- The current release does not expose a grading or assessment workspace.
 - No Google Classroom gradebook writeback is available.
 - Never commit `.env`, `.dev.vars`, OAuth client files, database backups, tokens, cookies, secret-manager exports, or student records.
 

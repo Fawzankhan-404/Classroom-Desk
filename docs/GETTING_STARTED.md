@@ -34,4 +34,4 @@ Never copy production secrets or production database rows into a development env
 
 The Student/Teacher preference is account data stored in `classroom_desk_users.dashboard_preference`. Migration `0009_dashboard_preference.sql` adds that nullable field; null means no choice has been saved and Student is the display default. Apply migrations only to a dedicated development database while testing.
 
-The Teacher page uses the six synthetic records in `src/hackathon/domain.ts`. It does not read real Classroom submissions.
+The current release does not include an operational Teacher grading or assessment interface. Teacher views use the same server-side authorization and Google Classroom read boundaries as the rest of the product.

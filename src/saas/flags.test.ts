@@ -24,3 +24,14 @@ describe("referral reward feature flag", () => {
     expect(loadSaaSFeatureFlags({ SAAS_REFERRAL_REWARDS_ENABLED: "False" }).referralRewards).toBe(false);
   });
 });
+
+describe("exam-season promotion feature flag", () => {
+  it("requires both the promotion opt-in and enforced server entitlements", async () => {
+    const { isPromotionFeatureEnabled } = await import("./flags.js");
+    expect(isPromotionFeatureEnabled(loadSaaSFeatureFlags({ SAAS_PROMOTION_ENABLED: "true" }))).toBe(false);
+    expect(isPromotionFeatureEnabled(loadSaaSFeatureFlags({ SAAS_PROMOTION_ENABLED: "true", SAAS_ENFORCE_ENTITLEMENTS: "false" }))).toBe(false);
+    expect(isPromotionFeatureEnabled(loadSaaSFeatureFlags({ SAAS_PROMOTION_ENABLED: "true", SAAS_ENFORCE_ENTITLEMENTS: "true" }))).toBe(true);
+    expect(isPromotionFeatureEnabled(loadSaaSFeatureFlags({ SAAS_PROMOTION_ENABLED: " TRUE ", SAAS_ENFORCE_ENTITLEMENTS: " TRUE " }))).toBe(true);
+    expect(loadSaaSFeatureFlags({ SAAS_PROMOTION_ENABLED: "true", SAAS_ENFORCE_ENTITLEMENTS: "true" }).promotionEnabled).toBe(true);
+  });
+});

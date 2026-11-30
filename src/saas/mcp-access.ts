@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { SaaSStore } from "./store.js";
+import { isPromotionOpen, PROMOTION_END_UTC } from "./campaign.js";
 
 export type McpAccess = { allowed: boolean; reason: string; plan?: string | null; expiresAt?: Date | string | null };
 export const MCP_ONBOARDING_TOOLS = new Set(["classroom_desk_status", "classroom_desk_help", "link_website_account"]);
@@ -31,10 +32,15 @@ export function accessGuidance(access: McpAccess, origin: string) {
   const unavailable = access.reason === "temporarily_unavailable";
   const policy = access.reason.startsWith("policy_") || access.reason === "database_unavailable";
   const stagingExpired = isStagingTestOrigin(origin) && access.reason === "expired";
+  const statusLabel = access.allowed ? "Ready to use" : restricted ? "Account restricted" : google ? "Google connection needed" : setup ? "Account setup needed" : unavailable || policy ? "Temporarily unavailable" : stagingExpired ? "Staging access ended" : "Plan access needed";
+  const nextStep = access.allowed ? "Ask about a course, assignment, deadline, or announcement." : restricted ? "Contact support if you believe this is a mistake." : google ? "Reconnect the Google account that contains your Classroom courses." : setup ? "Create or connect your Classroom Desk account, then choose your purpose." : unavailable || policy ? "Try again shortly; no Classroom data was accessed." : stagingExpired ? "Reconnect the intended Google account or ask the staging reviewer to renew access." : "Review your plan and account status, then connect Google Classroom.";
   return {
     allowed: access.allowed,
     status: access.reason,
+    statusLabel,
+    nextStep,
     message: access.reason === "staging_test" ? `Temporary staging-only student access is active until ${new Date(access.expiresAt ?? 0).toISOString()}. Google permissions still apply to every operation.`
+      : access.reason === "active_promotion" ? "Your free promotion is active until January 1, 2027, 00:00 IST. No payment or automatic subscription starts at the cutoff. Google permissions still apply to every operation."
       : access.allowed ? "Classroom Desk access is active. Google permissions still apply to every operation."
       : restricted ? "This account is restricted. Contact Classroom Desk support."
       : google ? "Your Google Classroom connection is missing or expired. Reconnect in ChatGPT and choose the Google account that contains your courses."
@@ -48,12 +54,12 @@ export function accessGuidance(access: McpAccess, origin: string) {
 }
 
 /** Frozen pre-enforcement subjects only; never infer legacy status from a request or email. */
-export async function resolveMcpAccess(store: SaaSStore, subject: string, grandfatheredHashes = "", stagingTest?: StagingTestEntitlementPolicy): Promise<McpAccess> {
+export async function resolveMcpAccess(store: SaaSStore, subject: string, grandfatheredHashes = "", stagingTest?: StagingTestEntitlementPolicy, now = new Date()): Promise<McpAccess> {
   const entitlement = await store.entitlementForMcpUser(subject);
   if (entitlement.allowed || entitlement.reason === "suspended" || entitlement.reason === "deleted") return entitlement;
   const digest = stagingSubjectFingerprint(subject);
-  if (grandfatheredHashes.split(",").filter(value => /^[a-f0-9]{64}$/.test(value)).includes(digest)) {
-    return { allowed: true, reason: "grandfathered", plan: null, expiresAt: null };
+  if (isPromotionOpen(now) && grandfatheredHashes.split(",").filter(value => /^[a-f0-9]{64}$/.test(value)).includes(digest)) {
+    return { allowed: true, reason: "grandfathered", plan: null, expiresAt: new Date(PROMOTION_END_UTC) };
   }
   if (entitlement.reason === "expired" && stagingTest?.enabled === true && isStagingTestOrigin(stagingTest.origin)) {
     const now = stagingTest.now ?? new Date();
@@ -89,5 +95,5 @@ export function registerMcpOnboarding(server: McpServer, check: () => Promise<Mc
     const result = stagingSubject ? { ...guidance, stagingSubjectFingerprint: stagingSubjectFingerprint(stagingSubject) } : guidance;
     return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result };
   });
-  server.registerTool("classroom_desk_help", { description: "Explain supported Classroom Desk features and safe setup. No Classroom data is read.", inputSchema: {}, _meta: meta, annotations }, async () => ({ content: [{ type: "text", text: JSON.stringify({ features: ["Authorized courses", "Assignments and deadlines", "Announcements", "Your own submission status"], setupUrl: new URL("/connect", origin).toString(), accountUrl: new URL("/app/connection", origin).toString(), supportUrl: new URL("/support", origin).toString(), message: "Sign in to Classroom Desk with the Google account you use for Classroom, then authorize that account in ChatGPT. New connections link automatically when Google confirms the same account. Older connections may need a one-time link from Account settings. Never share Google passwords. File access is available only when supported and specifically authorized." }) }] }));
+  server.registerTool("classroom_desk_help", { description: "Explain supported Classroom Desk features and safe setup. No Classroom data is read.", inputSchema: {}, _meta: meta, annotations }, async () => ({ content: [{ type: "text", text: JSON.stringify({ studentFeatures: ["View authorized courses", "Check assignments and deadlines", "Read course announcements and materials", "Check your own submission status"], teacherFeatures: ["View courses where Google verifies you as a teacher", "Review published coursework and submissions", "Read supported Classroom-linked attachments"], setupUrl: new URL("/connect", origin).toString(), accountUrl: new URL("/app/connection", origin).toString(), supportUrl: new URL("/support", origin).toString(), message: "Start by signing in to Classroom Desk, choose Student or Teacher for your intended use, and authorize the Google account that contains your Classroom courses. Teacher selection does not grant teacher permissions; Google verifies teacher access separately. New connections link automatically when Google confirms the same account. Older connections may need a one-time link from Account settings. Never share Google passwords. Classroom Desk does not submit student work, write grades, or create published coursework." }) }] }));
 }

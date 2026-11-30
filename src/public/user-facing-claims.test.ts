@@ -58,7 +58,7 @@ describe("public authorization and privacy disclosures", () => {
       const html = await response.text();
       expect(response.status).toBe(200);
       expect(html).toContain("data-home-stage");
-      expect(html).toContain("Illustrative only");
+      expect(html).not.toContain("Synthetic data");
       expect(html).not.toContain('class="hero"');
     });
   });
@@ -150,7 +150,8 @@ describe("public authorization and privacy disclosures", () => {
         expect(pricing).toContain("Checkout is unavailable right now");
         expect(pricing).toContain("Teacher plan checkout is not available yet");
         expect(pricing).not.toContain('href="/app/billing"');
-        expect(home).toContain("Checkout unavailable");
+        expect(home).not.toContain("Checkout unavailable");
+        expect(home).toContain("Review full plan details");
         expect(pricing).toContain('<meta name="description" content="Review Classroom Desk plan details, current availability, and Google authorization requirements.">');
       });
       const enabledFlags: SaaSFeatureFlags = { ...closedFlags, billingUi: true };
@@ -159,9 +160,10 @@ describe("public authorization and privacy disclosures", () => {
         const home = await (await fetch(`${baseUrl}/`)).text();
         expect(pricing).toContain("Teacher plan checkout is not available yet");
         expect(pricing).toContain("The introductory offer has ended");
-        expect(home).toContain("Offer ended");
+        expect(home).toContain("₹99");
+        expect(home).toContain("₹199");
         expect(pricing).toContain("₹99");
-        const teacherCard = pricing.match(/<article class="plan-card"><p class="eyebrow">For teachers([\s\S]*?)<\/article>/)?.[1] ?? "";
+        const teacherCard = pricing.match(/<article id="teacher-plan" class="plan-card"[^>]*>([\s\S]*?)<\/article>/)?.[1] ?? "";
         expect(teacherCard).toContain("Teacher plan checkout is not available yet");
         expect(teacherCard).not.toContain("href=");
       }, false, enabledFlags);

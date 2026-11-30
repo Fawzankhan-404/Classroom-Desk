@@ -269,6 +269,13 @@ describe("D1 migration and account-link atomicity", () => {
       expect(unknownClient.status).toBe(400);
       expect(await unknownClient.json()).toMatchObject({ error: "invalid_client" });
 
+      // Regression for the OpenAI Platform draft failure: a client UUID from a
+      // prior registration/database must fail closed rather than being treated
+      // as a valid client or silently re-created.
+      const stalePlatformClient = await authorize({ client_id: "48bc74b5-67f3-4a96-b1ac-5740d133f095" });
+      expect(stalePlatformClient.status).toBe(400);
+      expect(await stalePlatformClient.json()).toMatchObject({ error: "invalid_client" });
+
       const wrongRedirect = await authorize({ redirect_uri: "https://chatgpt.com/connector/oauth/not-registered" });
       expect(wrongRedirect.status).toBe(400);
       expect(await wrongRedirect.json()).toMatchObject({ error: "invalid_request" });

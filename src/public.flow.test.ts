@@ -41,24 +41,27 @@ describe("complete mocked public authorization path", () => {
     const server = app.listen(port, "127.0.0.1"); await new Promise<void>((resolve) => server.once("listening", resolve));
     try {
       const landing = await fetch(`${origin}/`); const landingHtml = await landing.text();
-      expect(landing.status).toBe(200); expect(landingHtml).toContain("Built for "); expect(landingHtml).toContain("Classroom clarity"); expect(landingHtml).toContain("data-home-stage"); expect(landingHtml).toContain("data-stage-src"); expect(landingHtml).toContain("What deadlines are coming up?"); expect(landingHtml).toContain("Example conversation"); expect(landingHtml).not.toContain("Illustrative response"); expect(landingHtml).not.toContain("data-connect-modal"); expect(landingHtml).toContain('href="/connect"'); expect(landingHtml).toContain("data-connection-card"); expect(landingHtml).toContain("data-copy-mcp-card"); expect(landingHtml).toContain("Connect to ChatGPT"); expect(landingHtml).toContain("How it works"); expect(landingHtml).toContain("₹99"); expect(landingHtml).toContain("Questions, answered.");
+      expect(landing.status).toBe(200); expect(landingHtml).toContain("Built for <span>Classroom clarity</span>."); expect(landingHtml).toContain("Google Classroom"); expect(landingHtml).not.toContain("Synthetic data"); expect(landingHtml).toContain("Classroom Desk example"); expect(landingHtml).toContain("data-home-stage"); expect(landingHtml).toContain("data-prompt-tab=\"1\""); expect(landingHtml).toContain("data-stage-src"); expect(landingHtml).toContain("data-connection-card"); expect(landingHtml).not.toContain("data-connect-modal"); expect(landingHtml).toContain('href="/connect"'); expect(landingHtml).toContain("Connect in 3 steps"); expect(landingHtml).toContain("₹99"); expect(landingHtml).toContain("public GitHub repository");
       const guide = await fetch(`${origin}/connect`); const guideHtml = await guide.text();
-      expect(guide.status).toBe(200); expect(guideHtml).toContain("https://classroom.jarvis404.com/mcp"); expect(guideHtml).toContain("data-copy-mcp"); expect(guideHtml).toContain("data-guide-step"); expect(guideHtml).toContain("Open ChatGPT"); expect(guideHtml).toContain("choose OAuth"); expect(guideHtml).toContain("Button names vary"); expect(guide.headers.get("content-security-policy")).toContain("script-src 'self'");
+      expect(guide.status).toBe(200); expect(guideHtml).toContain("https://classroom.jarvis404.com/mcp"); expect(guideHtml).toContain("data-copy-mcp"); expect(guideHtml).toContain("data-guide-step"); expect(guideHtml).toContain("Open ChatGPT"); expect(guideHtml).toContain("choose OAuth"); expect(guideHtml).toContain("ChatGPT may label this as the server URL"); expect(guide.headers.get("content-security-policy")).toContain("script-src 'self'");
       const script = await fetch(`${origin}/assets/connect.js`); expect(script.status).toBe(200); expect(script.headers.get("content-type")).toContain("javascript"); expect(await script.text()).toContain("navigator.clipboard.writeText");
     } finally { await new Promise<void>((resolve) => server.close(() => resolve())); }
   });
 
-  it("renders the connection card inside the hero without a duplicate how-it-works section", async () => {
+  it("keeps the interactive connection guide below the CTA in the production two-column hero", async () => {
     const port = await freePort(); const origin = `http://127.0.0.1:${port}`;
     const config = { origin: new URL(origin), mcpResource: new URL(`${origin}/mcp`), googleCallbackUrl: `${origin}/oauth/google/callback`, googleClientId: "mock", googleClientSecret: "mock", port, production: false };
     const { app } = createPublicApp(config, new MemoryPublicAuthStore());
     const server = app.listen(port, "127.0.0.1"); await new Promise<void>((resolve) => server.once("listening", resolve));
     try {
       const html = await (await fetch(`${origin}/`)).text();
-      expect(html).toContain('data-connection-card');
       expect(html).toContain('<div class="home-copy">');
-      expect(html.indexOf('data-connection-card')).toBeLessThan(html.indexOf('class="home-console"'));
-      expect(html).not.toContain('id="how-it-works"');
+      expect(html).toContain('class="connection-card hero-connection-card"');
+      expect(html).toContain('class="home-console"');
+      expect(html.indexOf('hero-connection-card')).toBeLessThan(html.indexOf('class="home-console"'));
+      expect(html.match(/data-connection-step/g)).toHaveLength(3);
+      expect(html).toContain('.home-masthead{display:grid;grid-template-columns:minmax(0,1fr) minmax(360px,510px)');
+      expect(html).toContain('href="/connect">Get started');
     } finally { await new Promise<void>((resolve) => server.close(() => resolve())); }
   });
 

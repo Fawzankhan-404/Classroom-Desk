@@ -35,6 +35,8 @@ describe("incremental teacher Google consent", () => {
     expect(url.searchParams.get("state")).toBe(request.state);
     expect(url.searchParams.get("code_challenge_method")).toBe("S256");
     expect(url.searchParams.get("scope")?.split(" ")).toEqual([...V2_TEACHER_SCOPES]);
+    expect(url.searchParams.get("scope")?.split(" ")).toContain("https://www.googleapis.com/auth/classroom.coursework.students.readonly");
+    expect(url.searchParams.get("scope")?.split(" ")).not.toContain("https://www.googleapis.com/auth/classroom.student-submissions.students.readonly");
     expect(url.searchParams.get("include_granted_scopes")).toBe("true");
     expect(url.searchParams.get("prompt")).toContain("select_account");
   });
@@ -70,6 +72,20 @@ describe("incremental teacher Google consent", () => {
     await store.putGrant({ userId: "user-1", refreshToken: "existing-refresh-token", scopes: [...V2_UNIFIED_SCOPES], createdAt: 10, updatedAt: 11 });
     const incompleteScopes = V2_TEACHER_SCOPES.filter(scope => scope !== V2_UNIFIED_SCOPES[0]);
     vi.spyOn(OAuth2Client.prototype, "getToken").mockResolvedValue({ tokens: { scope: incompleteScopes.join(" "), id_token: "synthetic-id-token" } } as never);
+    vi.spyOn(OAuth2Client.prototype, "verifyIdToken").mockResolvedValue({ getPayload: () => ({
+      iss: "https://accounts.google.com", aud: "synthetic-google-client", azp: "synthetic-google-client",
+      exp: Math.floor(Date.now() / 1000) + 300, iat: Math.floor(Date.now() / 1000), nonce: "n".repeat(32),
+      sub: "stable-google-subject", email: "verified@example.test", email_verified: true,
+    }) } as never);
+    await expect(provider.completeTeacherConsent({ userId: "user-1", expectedGoogleSubject: "stable-google-subject", code: "synthetic-code", verifier: "v".repeat(43), nonce: "n".repeat(32) })).rejects.toThrow("teacher_scope_mismatch");
+    expect(await store.getGrant("user-1")).toMatchObject({ refreshToken: "existing-refresh-token", scopes: [...V2_UNIFIED_SCOPES] });
+  });
+
+  it("rejects the old submissions-read URI when Google does not return the coursework scope required by teacher API methods", async () => {
+    const { store, provider } = providerFixture();
+    const oldGrant = [...V2_TEACHER_SCOPES.filter(scope => scope !== "https://www.googleapis.com/auth/classroom.coursework.students.readonly"), "https://www.googleapis.com/auth/classroom.student-submissions.students.readonly"];
+    await store.putGrant({ userId: "user-1", refreshToken: "existing-refresh-token", scopes: [...V2_UNIFIED_SCOPES], createdAt: 10, updatedAt: 11 });
+    vi.spyOn(OAuth2Client.prototype, "getToken").mockResolvedValue({ tokens: { scope: oldGrant.join(" "), id_token: "synthetic-id-token" } } as never);
     vi.spyOn(OAuth2Client.prototype, "verifyIdToken").mockResolvedValue({ getPayload: () => ({
       iss: "https://accounts.google.com", aud: "synthetic-google-client", azp: "synthetic-google-client",
       exp: Math.floor(Date.now() / 1000) + 300, iat: Math.floor(Date.now() / 1000), nonce: "n".repeat(32),

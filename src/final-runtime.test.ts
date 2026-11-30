@@ -2,6 +2,14 @@ import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 
 describe("self-hosted Worker configuration", () => {
+  it("pins the production candidate to the canonical public origin", () => {
+    const config = JSON.parse(fs.readFileSync(new URL("../wrangler.production-candidate.jsonc", import.meta.url), "utf8")) as {
+      vars?: Record<string, string>;
+    };
+    expect(config.keep_vars).toBe(true);
+    expect(config.vars).toEqual({});
+  });
+
   it("uses placeholders and has no live route or production database binding", () => {
     const config = JSON.parse(fs.readFileSync(new URL("../wrangler.example.jsonc", import.meta.url), "utf8")) as {
       name: string; routes?: Array<{ pattern: string }>; workers_dev?: boolean; services?: unknown[]; hyperdrive?: unknown[];
@@ -42,10 +50,18 @@ describe("self-hosted Worker configuration", () => {
     expect(source).not.toContain("WEBSITE_GOOGLE_OAUTH_CLIENT_SECRET");
   });
 
+  it("consumes the configured picker callback and keeps it canonical", () => {
+    const source = fs.readFileSync(new URL("./final-worker.ts", import.meta.url), "utf8");
+    expect(source).toContain("bindings.V2_PICKER_CALLBACK_URL");
+    expect(source).toContain('configuredPickerCallback.pathname !== "/picker/callback"');
+    expect(source).toContain('configuredPickerCallback.origin !== requestOrigin');
+  });
+
   it("keeps scheduled billing reconciliation behind its own kill switch", () => {
     const source = fs.readFileSync(new URL("./final-worker.ts", import.meta.url), "utf8");
     expect(source).toContain("isSaaSReconciliationEnabled(bindings)");
-    expect(source).toContain("referralRewardsEnabled: loadSaaSFeatureFlags(bindings).referralRewards");
+    expect(source).toContain("referralRewardsEnabled: billingFlags.referralRewards");
+    expect(source).toContain("promotionAccessEnabled: billingFlags.promotionEnabled === true && billingFlags.enforceEntitlements === true");
     expect(source).not.toContain('bindings.SAAS_BILLING_UI_ENABLED === "true" || bindings.SAAS_RECONCILIATION_ENABLED === "true"');
     expect(source).not.toContain('bindings.SAAS_REFERRAL_REWARDS_ENABLED === "true"');
   });

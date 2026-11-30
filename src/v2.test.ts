@@ -3,7 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { downloadPdf, V2FileError } from "./v2/files.js";
 import { classifyGoogleReadFailure, getAssignmentContext, isGoogleReauthorizationFailure, saveAssignmentPdf, verifySubmission } from "./v2/workflow.js";
-import { V2_BETA_SCOPES, V2_DRIVE_SCOPE, V2_TEACHER_SCOPES, V2_TEACHER_WRITE_SCOPES, V2_UNIFIED_SCOPES, isExactV2TeacherGrant, isExactV2TeacherWriteGrant, isExactV2UnifiedGrant, isSupportedV2StoredGrant, isValidV2AuthorizationGrant } from "./v2/scopes.js";
+import { V2_BETA_SCOPES, V2_DRIVE_SCOPE, V2_TEACHER_SCOPES, V2_TEACHER_WRITE_SCOPES, V2_TEACHER_SUBMISSIONS_SCOPE, V2_TEACHER_LEGACY_SUBMISSIONS_SCOPE, V2_TEACHER_COURSEWORK_WRITE_SCOPE, V2_TEACHER_ROSTER_SCOPE, V2_UNIFIED_SCOPES, hasV2TeacherReadScopes, isExactV2TeacherGrant, isExactV2TeacherWriteGrant, isExactV2UnifiedGrant, isSupportedV2StoredGrant, isValidV2AuthorizationGrant } from "./v2/scopes.js";
 import { GOOGLE_CANONICAL_CLASSROOM_SCOPES, PUBLIC_CLASSROOM_SCOPES } from "./scopes.js";
 import { attachmentMetadata, getAssignmentWorkspace, getStudentOverview, resolveStudentAssignment } from "./v2/student.js";
 import { createV2BetaServer } from "./v2/server.js";
@@ -56,6 +56,24 @@ describe("V2 PDF handoff", () => {
     expect(isExactV2UnifiedGrant(canonicalEmailUri.filter((scope) => scope !== "openid"))).toBe(false);
     expect(isExactV2UnifiedGrant([...canonicalEmailUri, "profile"])).toBe(false);
     expect(isExactV2UnifiedGrant([...canonicalEmailUri.filter((scope) => !scope.endsWith("student-submissions.me.readonly")), "https://www.googleapis.com/auth/classroom.coursework.students.readonly"])).toBe(false);
+  });
+  it("requires the exact method-compatible teacher coursework read scope while preserving legacy grants for student access", () => {
+    const legacySubmissionGrant = [...V2_TEACHER_SCOPES.filter(scope => scope !== V2_TEACHER_SUBMISSIONS_SCOPE), V2_TEACHER_LEGACY_SUBMISSIONS_SCOPE];
+    const incrementalGrant = [...V2_TEACHER_SCOPES, V2_TEACHER_LEGACY_SUBMISSIONS_SCOPE];
+    expect(hasV2TeacherReadScopes([V2_TEACHER_ROSTER_SCOPE, V2_TEACHER_SUBMISSIONS_SCOPE])).toBe(true);
+    expect(isExactV2TeacherGrant([...V2_TEACHER_SCOPES])).toBe(true);
+    expect(isSupportedV2StoredGrant([...V2_TEACHER_SCOPES])).toBe(true);
+    expect(isValidV2AuthorizationGrant([...V2_TEACHER_SCOPES])).toBe(true);
+    expect(hasV2TeacherReadScopes(incrementalGrant)).toBe(true);
+    expect(isExactV2TeacherGrant(incrementalGrant)).toBe(true);
+    expect(isExactV2TeacherGrant(legacySubmissionGrant)).toBe(false);
+    expect(isSupportedV2StoredGrant(legacySubmissionGrant)).toBe(true);
+    expect(isValidV2AuthorizationGrant(legacySubmissionGrant)).toBe(true);
+    expect(hasV2TeacherReadScopes(legacySubmissionGrant)).toBe(false);
+    expect(isExactV2TeacherGrant([...legacySubmissionGrant, "https://www.googleapis.com/auth/classroom.courses"])).toBe(false);
+    expect(hasV2TeacherReadScopes([V2_TEACHER_ROSTER_SCOPE])).toBe(false);
+    expect(hasV2TeacherReadScopes([V2_TEACHER_LEGACY_SUBMISSIONS_SCOPE])).toBe(false);
+    expect(hasV2TeacherReadScopes([V2_TEACHER_ROSTER_SCOPE, V2_TEACHER_COURSEWORK_WRITE_SCOPE])).toBe(true);
   });
   it("accepts only Google's exact optional userinfo.profile on a complete supported grant", () => {
     const profileScope = "https://www.googleapis.com/auth/userinfo.profile";
@@ -180,10 +198,8 @@ describe("V2 conversational student experience", () => {
     try {
       await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
       const { tools } = await client.listTools();
-      expect(tools.map((tool) => tool.name)).toEqual(["student_classroom_overview", "teacher_classroom_courses", "teacher_coursework", "teacher_course_roster", "teacher_coursework_submissions", "get_assignment_workspace", "prepare_teacher_attachment", "read_teacher_attachment", "save_assignment_pdf", "verify_assignment_submission"]);
+      expect(tools.map((tool) => tool.name)).toEqual(["student_classroom_overview", "teacher_classroom_courses", "teacher_coursework", "teacher_course_roster", "teacher_coursework_submissions", "get_assignment_workspace", "prepare_teacher_attachment", "read_teacher_attachment", "verify_assignment_submission"]);
       expect(tools.some((tool) => tool.name === "teacher_coursework_drafts" || tool.name === "teacher_create_coursework_draft" || tool.name === "teacher_update_coursework_draft")).toBe(false);
-      expect(tools.find((tool) => tool.name === "save_assignment_pdf")?.annotations?.readOnlyHint).toBe(true);
-      expect(tools.find((tool) => tool.name === "save_assignment_pdf")?._meta).not.toHaveProperty("openai/fileParams");
       expect(tools.every((tool) => tool.annotations?.readOnlyHint === true)).toBe(true);
     } finally { await client.close(); await server.close(); }
   });
@@ -198,6 +214,19 @@ describe("V2 conversational student experience", () => {
       for (const name of ["teacher_create_coursework_draft", "teacher_update_coursework_draft"]) expect(tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint).toBe(false);
     } finally { await client.close(); await server.close(); }
   });
-  it("exposes account activation guidance without classroom data", async () => { const server = createV2BetaServer(studentClients(), { accountStatus: vi.fn(async () => ({ state: "ACCOUNT_SETUP_REQUIRED", message: "Start at https://classroom.jarvis404.com/login.", activationUrl: "https://classroom.jarvis404.com/login", billingUrl: "https://classroom.jarvis404.com/app/billing", settingsUrl: "https://classroom.jarvis404.com/app/settings", plan: null, expiresAt: null })) }); const client = new Client({ name: "account-contract", version: "1" }); const [clientSide, serverSide] = InMemoryTransport.createLinkedPair(); try { await Promise.all([server.connect(serverSide), client.connect(clientSide)]); const { tools } = await client.listTools(); expect(tools.map((tool) => tool.name)).toContain("check_account_activation"); const result = await client.callTool({ name: "check_account_activation", arguments: {} }); expect(JSON.parse((result.content as Array<{ text: string }>)[0]!.text)).toMatchObject({ state: "ACCOUNT_SETUP_REQUIRED", activationUrl: "https://classroom.jarvis404.com/login" }); } finally { await client.close(); await server.close(); } });
-  it("runs the natural-language read path and reports PDF transfer as disabled", async () => { const server = createV2BetaServer(studentClients()); const client = new Client({ name: "v2-conversation", version: "1" }); const [clientSide, serverSide] = InMemoryTransport.createLinkedPair(); try { await Promise.all([server.connect(serverSide), client.connect(clientSide)]); const overview = await client.callTool({ name: "student_classroom_overview", arguments: { courseQuery: "Java Basics", view: "missing" } }); expect(JSON.parse((overview.content as Array<{ text: string }>)[0]!.text).assignments[0].title).toBe("Past Due Lab"); const workspace = await client.callTool({ name: "get_assignment_workspace", arguments: { courseQuery: "Java Basics", assignmentQuery: "Inheritance" } }); expect(JSON.parse((workspace.content as Array<{ text: string }>)[0]!.text).assignment.title).toBe("Inheritance Practice"); const transfer = await client.callTool({ name: "save_assignment_pdf", arguments: {} }); expect(transfer.isError).toBe(true); expect(JSON.parse((transfer.content as Array<{ text: string }>)[0]!.text).error).toBe("external_file_transfer_unavailable"); const verification = await client.callTool({ name: "verify_assignment_submission", arguments: { courseQuery: "Java Basics", assignmentQuery: "Submitted Project" } }); expect(JSON.parse((verification.content as Array<{ text: string }>)[0]!.text)).toMatchObject({ workflowState: "TURNED_IN", submission: { state: "TURNED_IN" } }); } finally { await client.close(); await server.close(); } });
+  it("exposes account activation guidance through one read-only status tool", async () => { const server = createV2BetaServer(studentClients(), { accountStatus: vi.fn(async () => ({ state: "ACCOUNT_SETUP_REQUIRED", message: "Start at https://classroom.jarvis404.com/login.", activationUrl: "https://classroom.jarvis404.com/login", billingUrl: "https://classroom.jarvis404.com/app/billing", settingsUrl: "https://classroom.jarvis404.com/app/settings", plan: null, expiresAt: null })) }); const client = new Client({ name: "account-contract", version: "1" }); const [clientSide, serverSide] = InMemoryTransport.createLinkedPair(); try { await Promise.all([server.connect(serverSide), client.connect(clientSide)]); const { tools } = await client.listTools(); expect(tools.map((tool) => tool.name)).toContain("check_account_activation"); expect(tools.map((tool) => tool.name)).not.toContain("get_activation_guidance"); const result = await client.callTool({ name: "check_account_activation", arguments: {} }); expect(JSON.parse((result.content as Array<{ text: string }>)[0]!.text)).toMatchObject({ state: "ACCOUNT_SETUP_REQUIRED", activationUrl: "https://classroom.jarvis404.com/login", billingUrl: "https://classroom.jarvis404.com/app/billing", settingsUrl: "https://classroom.jarvis404.com/app/settings" }); } finally { await client.close(); await server.close(); } });
+  it("runs the natural-language read path without exposing unavailable PDF transfer", async () => { const server = createV2BetaServer(studentClients()); const client = new Client({ name: "v2-conversation", version: "1" }); const [clientSide, serverSide] = InMemoryTransport.createLinkedPair(); try { await Promise.all([server.connect(serverSide), client.connect(clientSide)]); const listed = await client.listTools(); expect(listed.tools.some((tool) => tool.name === "save_assignment_pdf")).toBe(false); const overview = await client.callTool({ name: "student_classroom_overview", arguments: { courseQuery: "Java Basics", view: "missing" } }); expect(JSON.parse((overview.content as Array<{ text: string }>)[0]!.text).assignments[0].title).toBe("Past Due Lab"); const workspace = await client.callTool({ name: "get_assignment_workspace", arguments: { courseQuery: "Java Basics", assignmentQuery: "Inheritance" } }); expect(JSON.parse((workspace.content as Array<{ text: string }>)[0]!.text).assignment.title).toBe("Inheritance Practice"); const verification = await client.callTool({ name: "verify_assignment_submission", arguments: { courseQuery: "Java Basics", assignmentQuery: "Submitted Project" } }); expect(JSON.parse((verification.content as Array<{ text: string }>)[0]!.text)).toMatchObject({ workflowState: "TURNED_IN", submission: { state: "TURNED_IN" } }); } finally { await client.close(); await server.close(); } });
+  it("marks website account pairing as a user-visible action", async () => {
+    const server = createV2BetaServer(studentClients(), { linkWebsiteAccount: vi.fn(async () => true) });
+    const client = new Client({ name: "pairing-annotation-contract", version: "1" });
+    const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+    try {
+      await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
+      const { tools } = await client.listTools();
+      expect(tools.find((tool) => tool.name === "link_website_account")?.annotations).toMatchObject({
+        readOnlyHint: false,
+        destructiveHint: false,
+      });
+    } finally { await client.close(); await server.close(); }
+  });
 });

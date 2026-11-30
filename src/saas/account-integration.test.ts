@@ -312,4 +312,43 @@ describe("Account portal with isolated PostgreSQL persistence", () => {
       expect(cancelSubscription).toHaveBeenCalledWith("sub_synthetic_cancel",true);
     }finally{await new Promise<void>(r=>server.close(()=>r()));}
   });
+
+  it("blocks new and resumed checkout during the promotion without touching existing billing records", async () => {
+    const user = await store.upsertGoogleIdentity(identity("promo-checkout-block"));
+    const session = await store.sessions.create(user.id);
+    const createTrialOrder = vi.fn(async () => { throw new Error("must_not_create_trial_order"); });
+    const createSubscription = vi.fn(async () => { throw new Error("must_not_create_subscription"); });
+    const app = express(); app.use(express.json()); app.use(express.urlencoded({ extended: false }));
+    registerWebsiteRoutes(app, { store, secureCookies: false, billingEnabled: true, promotionEnabled: true, now: () => new Date("2026-12-01T00:00:00.000Z"), teacherFeaturesEnabled: true, razorpay: { createTrialOrder, createSubscription } as never, razorpayPlanIds: { student: "plan_student", teacher: "plan_teacher" } });
+    const server = createServer(app); await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const post = (path: string, body: Record<string, string> = {}) => fetch(origin + path, { method: "POST", headers: { cookie: `cd_session=${session.token}`, origin, "content-type": "application/json" }, body: JSON.stringify(body) });
+    try {
+      const subscription = await post("/api/billing/subscription", { plan: "student" });
+      expect(subscription.status).toBe(409);
+      expect(await subscription.json()).toEqual({ error: "promotion_active" });
+      const trial = await post("/api/billing/trial/order");
+      expect(trial.status).toBe(409);
+      expect(await trial.json()).toEqual({ error: "promotion_active" });
+      const resume = await post("/api/billing/trial/resume");
+      expect(resume.status).toBe(409);
+      expect(await resume.json()).toEqual({ error: "promotion_active" });
+      expect(createTrialOrder).not.toHaveBeenCalled();
+      expect(createSubscription).not.toHaveBeenCalled();
+      expect((await store.accountOverview(user)).history.subscriptions).toHaveLength(0);
+      expect((await store.accountOverview(user)).history.trialStatus).toBe("eligible");
+    } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+  });
+
+  it("connects the promotion feature option to the persisted account role", async () => {
+    const student = await store.upsertGoogleIdentity(identity("promotion-entitlement-student"));
+    const noPromotion = await store.entitlement(student.id, new Date("2026-12-01T00:00:00.000Z"));
+    expect(noPromotion.allowed).toBe(false);
+    const promotedStore = new SaaSStore(store.db, { promotionAccessEnabled: true });
+    await expect(promotedStore.entitlement(student.id, new Date("2026-12-01T00:00:00.000Z")))
+      .resolves.toMatchObject({ allowed: true, reason: "active_promotion", plan: "student", expiresAt: new Date("2026-12-31T18:30:00.000Z") });
+    await store.db.query(`UPDATE classroom_desk_users SET role='TEACHER' WHERE id=$1`, [student.id]);
+    await expect(promotedStore.entitlement(student.id, new Date("2026-12-01T00:00:00.000Z")))
+      .resolves.toMatchObject({ allowed: true, reason: "active_promotion", plan: "teacher" });
+  });
 });

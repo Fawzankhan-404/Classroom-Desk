@@ -103,7 +103,7 @@ export class SaaSStore implements WebsiteIdentityStore {
   private readonly profileCipher?: SaaSProfileCipher;
   private profileCompatibilityCheck?: Promise<number>;
   private detachedIdentitySchemaCheck?: Promise<void>;
-  constructor(readonly db: SqlDatabase, private readonly options: { referralRewardsEnabled?: boolean; profileEncryptionKeyBase64?: string; requireProfileEncryption?: boolean; legacyRecoveryOwnershipVerifier?: LegacyRecoveryOwnershipProofVerifier } = {}) {
+  constructor(readonly db: SqlDatabase, private readonly options: { referralRewardsEnabled?: boolean; promotionAccessEnabled?: boolean; profileEncryptionKeyBase64?: string; requireProfileEncryption?: boolean; legacyRecoveryOwnershipVerifier?: LegacyRecoveryOwnershipProofVerifier } = {}) {
     this.sessions = new WebsiteSessionStore(db); this.referrals = new ReferralService(db); this.linking = new AccountLinkService(db);
     if (options.profileEncryptionKeyBase64) this.profileCipher = new SaaSProfileCipher(options.profileEncryptionKeyBase64);
     if (options.requireProfileEncryption && !this.profileCipher) throw new Error("profile_encryption_configuration_unavailable");
@@ -1011,7 +1011,7 @@ export class SaaSStore implements WebsiteIdentityStore {
     ]);
     const trialRow = trialRows.rows[0];
     const trial = trialRow ? { userId: String(trialRow.user_id), paymentId: trialRow.payment_id, paidAt: dateOrNull(trialRow.paid_at), startsAt: dateOrNull(trialRow.starts_at), expiresAt: dateOrNull(trialRow.expires_at), status: trialRow.status } : null;
-    return resolveEntitlement({ now, user, trial, subscriptions: subscriptions.rows.map((row) => ({ ...row, id: String(row.id), userId: String(row.user_id), paidThrough: dateOrNull(row.paid_through), cancelledAt: dateOrNull(row.cancelled_at), providerSubscriptionId: row.provider_subscription_id })), grants: grants.rows.map((row) => ({ ...row, id: String(row.id), userId: String(row.user_id), startsAt: new Date(row.starts_at), expiresAt: new Date(row.expires_at), revokedAt: dateOrNull(row.revoked_at) })) });
+    return resolveEntitlement({ now, user, promotionEnabled: this.options.promotionAccessEnabled === true, trial, subscriptions: subscriptions.rows.map((row) => ({ ...row, id: String(row.id), userId: String(row.user_id), paidThrough: dateOrNull(row.paid_through), cancelledAt: dateOrNull(row.cancelled_at), providerSubscriptionId: row.provider_subscription_id })), grants: grants.rows.map((row) => ({ ...row, id: String(row.id), userId: String(row.user_id), startsAt: new Date(row.starts_at), expiresAt: new Date(row.expires_at), revokedAt: dateOrNull(row.revoked_at) })) });
   }
 
   async recordWebhook(eventId: string, eventType: string, payloadHash: string): Promise<boolean> {

@@ -1,7 +1,7 @@
 import type { classroom_v1 } from "@googleapis/classroom";
 import { listCoursesPage, type ClassroomClients } from "../classroom.js";
 import type { V2Clients } from "./workflow.js";
-import { V2_TEACHER_COURSEWORK_WRITE_SCOPE, V2_TEACHER_REQUIRED_SCOPES } from "./scopes.js";
+import { V2_TEACHER_COURSEWORK_WRITE_SCOPE, hasV2TeacherReadScopes } from "./scopes.js";
 import { isGoogleReauthorizationFailure, V2WorkflowError } from "./workflow.js";
 
 const PAGE_SIZE = 100;
@@ -96,8 +96,7 @@ function validateCourseworkFields(input: TeacherCourseworkDraftInput, requireTit
 
 function requireTeacherScopes(clients: V2Clients): void {
   if (clients.teacherEntitled !== true) throw new V2WorkflowError("teacher_entitlement_required", "Teacher features require an active Teacher entitlement.");
-  const scopes = new Set(clients.grantedScopes ?? []);
-  if (!V2_TEACHER_REQUIRED_SCOPES.every((scope) => scopes.has(scope))) {
+  if (!hasV2TeacherReadScopes(clients.grantedScopes ?? [])) {
     throw new V2WorkflowError("teacher_authorization_required", "Teacher read access has not been granted. Sign in to Classroom Desk and explicitly authorize Teacher access first.");
   }
 }

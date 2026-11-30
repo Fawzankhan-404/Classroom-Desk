@@ -1,9 +1,9 @@
 # Classroom Desk November release runbook
 
-Status: **prepared, not deployed**  
-Candidate: `7f092c31a6c2f4e957c7c4ce32540c59ad092309`  
-Branch: `codex/classroom-november-launch-20261120`  
-Worktree: `F:\Fawzan\GPT-Classroom-nov2026-candidate`  
+Status: **prepared, not deployed**
+Candidate: `d5ba82f056b1d28808b35ca6651a13dce0cc2806`
+Branch: `codex/classroom-november-launch-20261120`
+Worktree: `F:\Fawzan\GPT-Classroom-nov2026-candidate`
 Target: November 23, 2026, 00:00 Asia/Kolkata
 
 ## Readiness evidence
@@ -14,12 +14,14 @@ Target: November 23, 2026, 00:00 Asia/Kolkata
 - `npm run build:worker`: passed (dry-run only).
 - Production-candidate Wrangler dry-run: passed (no upload or deployment).
 - `npm audit --omit=dev --audit-level=high`: 0 vulnerabilities.
-- Skill package: ZIP contains `SKILL.md` and `references/connection.md`; SHA-256 `6990036be61852c53fe776675956db0798c1b51c9415a371c169c34b4ff8d23c`.
+- Skill packages: the existing Student and Teacher ZIPs each contain `SKILL.md` only. Their current SHA-256 values are recorded in the consolidated release report; no package was regenerated in this pass.
 - Migration `0017_skill_download_requests.sql`: applied and insert/count verified only in Wrangler's isolated local D1 database; production was not touched.
+- Isolated D1 recovery rehearsal: local SQL export imported into a separate local database; source and recovered request counts both equal 1. This is documented under `verification/isolated-d1/` and does not satisfy the protected production-backup gate.
+- Local Worker browser QA: rendered at 375, 768, 1024, and 1440 CSS pixels. Verified `/skills`, download response headers/checksum, real counter increment, Student/Teacher plan dialogs, mobile navigation, and marquee pause/resume.
 - `git diff --check`: passed; existing LF/CRLF warning only.
 - Candidate baseline tracks the verified active Worker version `6aef1d30-8c2b-47da-9973-c35740804611`.
 
-The following gates remain **unverified and must not be marked passed**: authenticated reviewer/teacher OAuth and MCP acceptance, production encrypted-record compatibility, protected D1 backup/isolated restore rehearsal, rendered browser screenshots/CTA checks at all four widths, and final owner GO approval.
+The following gates remain **unverified and must not be marked passed**: authenticated reviewer/teacher OAuth and MCP acceptance, production encrypted-record compatibility, protected D1 backup/isolated restore rehearsal, and final owner GO approval.
 
 ## Manual deployment workflow
 
@@ -29,7 +31,7 @@ Run from the candidate worktree at or after the approved activation time. Prepar
 Set-Location 'F:\Fawzan\GPT-Classroom-nov2026-candidate'
 .\scripts\deploy-approved-release.ps1 `
   -GoDecision GO `
-  -ExpectedCommit 7f092c31a6c2f4e957c7c4ce32540c59ad092309 `
+  -ExpectedCommit d5ba82f056b1d28808b35ca6651a13dce0cc2806 `
   -MetadataPath .\release-evidence\metadata-names-only.json `
   -EvidencePath .\release-evidence\release-evidence.json `
   -Execute

@@ -21,6 +21,9 @@ async function setup(
   config: PublicOAuthConfig = authConfig,
   options: Parameters<typeof createPublicApp>[5] = {},
   referralRewards = false,
+  promotionEnabled = false,
+  enforceEntitlements = false,
+  teacherFeatures = false,
 ) {
   const store = new MemoryPublicAuthStore();
   let revoked: string[] = [];
@@ -28,7 +31,8 @@ async function setup(
   const appConfig: RuntimeConfig = {
     ...runtimeConfig,
     ...config,
-    saasFlags: { billingUi: false, teacherFeatures: false, teacherDraftWrites: false, referralRewards, enforceEntitlements: false },
+    operatorName: "Mohammed Fawzan Khan",
+    saasFlags: { billingUi: false, teacherFeatures, teacherDraftWrites: false, referralRewards, enforceEntitlements, promotionEnabled },
   };
   const { app } = createPublicApp(appConfig, store, provider, undefined, undefined, options);
   const server = app.listen(0, "127.0.0.1");
@@ -68,6 +72,8 @@ describe("public V1 scopes and projections", () => {
     const base = { GOOGLE_OAUTH_CLIENT_ID: "test-id", GOOGLE_OAUTH_CLIENT_SECRET: "test-secret", PUBLIC_APP_ORIGIN: "https://classroom.example" };
     expect(() => loadRuntimeConfig({ ...base, NODE_ENV: "production", PUBLIC_APP_ORIGIN: "http://classroom.example" })).toThrow("HTTPS");
     expect(() => loadRuntimeConfig({ ...base, MCP_RESOURCE_URL: "https://other.example/mcp" })).toThrow("MCP_RESOURCE_URL");
+    expect(() => loadRuntimeConfig({ ...base, MCP_STUDENT_RESOURCE_URL: "https://other.example/mcp/student" })).toThrow("MCP_STUDENT_RESOURCE_URL");
+    expect(() => loadRuntimeConfig({ ...base, MCP_STUDENT_RESOURCE_URL: "https://classroom.example/mcp/other" })).toThrow("MCP_STUDENT_RESOURCE_URL");
     expect(() => loadRuntimeConfig({ ...base, GOOGLE_OAUTH_CALLBACK_URL: "https://other.example/oauth/google/callback" })).toThrow("Google callback");
     expect(() => loadRuntimeConfig({ ...base, PORT: "0" })).toThrow("PORT");
     expect(() => loadRuntimeConfig({ ...base, NODE_ENV: "production", PUBLIC_AUTH_STORE: "memory" })).toThrow("encrypted persistent authorization store");
@@ -77,6 +83,39 @@ describe("public V1 scopes and projections", () => {
 });
 
 describe("public OAuth and HTTP authorization boundary", () => {
+  it("accepts and preserves the exact student MCP resource without accepting unrelated resources", async () => {
+    const origin = new URL("https://classroom.example");
+    const resource = new URL("/mcp/student", origin);
+    const store = new MemoryPublicAuthStore();
+    const provider = new PublicOAuthProvider(store, { ...authConfig, origin, mcpResource: new URL("/mcp", origin), studentMcpResource: resource });
+    const clientId = "student-client";
+    const redirectUri = "https://chatgpt.com/connector/oauth/student-test";
+    const client = { client_id: clientId, redirect_uris: [redirectUri] } as never;
+    const params = { redirectUri, codeChallenge: "synthetic-pkce-challenge", state: "client-state", scopes: [MCP_SCOPE, MCP_OFFLINE_SCOPE], resource };
+    const redirect = vi.fn<(status: number, url: string) => unknown>();
+    await provider.authorize(client, params, { setHeader: vi.fn(), redirect } as never);
+    const connect = new URL(redirect.mock.calls[0]![1]);
+    const flow = await store.getFlow(connect.searchParams.get("flow")!);
+    expect(flow?.params.resource?.href).toBe(resource.href);
+
+    await expect(provider.authorize(client, { ...params, resource: new URL("/mcp/other", origin) }, { setHeader: vi.fn(), redirect: vi.fn() } as never)).rejects.toThrow("Invalid resource");
+
+    const now = Date.now();
+    await store.putGrant({ userId: flow!.userId, refreshToken: "synthetic-google-refresh", scopes: [...PUBLIC_CLASSROOM_SCOPES], createdAt: now, updatedAt: now });
+    await store.putCode({ code: "student-resource-code", clientId, userId: flow!.userId, redirectUri, challenge: params.codeChallenge, resource, scopes: params.scopes, expiresAt: now + 60_000 });
+    await expect(provider.exchangeAuthorizationCode(client, "student-resource-code", undefined, redirectUri, authConfig.mcpResource)).rejects.toThrow("Invalid authorization code");
+    const issued = await provider.exchangeAuthorizationCode(client, "student-resource-code", undefined, redirectUri, resource);
+    await expect(provider.verifyAccessToken(issued.access_token)).resolves.toMatchObject({ resource, scopes: params.scopes });
+  });
+
+  it("uses a form-compatible referrer policy for same-origin authenticated POSTs", async () => {
+    const ctx = await setup();
+    try {
+      const response = await fetch(`${ctx.origin}/`);
+      expect(response.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
+    } finally { await close(ctx.server); }
+  });
+
   it("limits unauthenticated readiness probes", async () => {
     const ctx = await setup();
     try {
@@ -218,6 +257,92 @@ describe("public OAuth and HTTP authorization boundary", () => {
       expect(html).not.toContain("personal-referral-link");
       expect(html).not.toContain("CD-A1B2C3D4E5");
     } finally { await close(ctx.server); }
+  });
+  it("shows the exam campaign only with both feature switches and reports server time without caching", async () => {
+    const now = new Date("2026-11-20T12:00:00.000Z");
+    const ctx = await setup(authConfig, { now: () => now }, false, true, true, true);
+    try {
+      const home = await fetch(`${ctx.origin}/`);
+      const homeHtml = await home.text();
+      expect(home.headers.get("cache-control")).toBe("no-store");
+      expect(homeHtml).toContain("Student offer: Full Classroom Desk access free through January 1, 2027, 00:00 IST · No payment required.");
+      expect(homeHtml).toContain("Built for <span>Classroom clarity</span>.");
+      expect(homeHtml).toContain("No payment is required.");
+      expect(homeHtml).toContain("Start Learning for Free");
+      expect(homeHtml).toContain("data-exam-countdown");
+      expect(homeHtml).toContain("January 1, 2027, 00:00 IST");
+      expect(homeHtml).not.toContain("<strong>Trial</strong>");
+      expect(homeHtml).not.toContain("₹9 once");
+      expect(homeHtml).not.toContain("Synthetic data");
+      expect(homeHtml).not.toContain("Illustrative response");
+      expect(homeHtml).toContain("Existing subscriptions and payment authorizations stay unchanged.");
+
+      const pricing = await fetch(`${ctx.origin}/pricing`);
+      const pricingHtml = await pricing.text();
+      expect(pricing.headers.get("cache-control")).toBe("no-store");
+      expect(pricingHtml).toContain("₹99 / month");
+      expect(pricingHtml).toContain("₹199 / month");
+      expect(pricingHtml).toContain("No payment method is requested");
+      expect(pricingHtml).toContain("No charge or automatic subscription starts");
+      expect(pricingHtml).toContain("existing subscription and payment authorization remain unchanged");
+      expect(pricingHtml).not.toContain("Checkout is unavailable right now.");
+      expect(pricingHtml).not.toContain("data-checkout=\"student\"");
+      const stateResponse = await fetch(`${ctx.origin}/campaign-time`);
+      expect(stateResponse.headers.get("cache-control")).toBe("no-store");
+      expect(await stateResponse.json()).toEqual({ active: true, serverNow: now.toISOString(), cutoff: "2026-12-31T18:30:00.000Z", cutoffLabel: "January 1, 2027, 00:00 IST" });
+      const script = await (await fetch(`${ctx.origin}/assets/connect.js`)).text();
+      expect(script).toContain("performance.now()");
+      expect(script).toContain("visibilitychange");
+      expect(script).toContain('fetch("/campaign-time", { cache: "no-store"');
+    } finally { await close(ctx.server); }
+  });
+  it("fails closed for promotional copy and access when enforcement is off or the cutoff has passed", async () => {
+    const disabled = await setup(authConfig, { now: () => new Date("2026-11-20T12:00:00.000Z") }, false, true, false);
+    try {
+      const html = await (await fetch(`${disabled.origin}/`)).text();
+      expect(html).not.toContain("Student offer: Full Classroom Desk access free through January 1, 2027, 00:00 IST · No payment required.");
+      expect(html).not.toContain("FREE until January 1, 2027");
+      expect((await (await fetch(`${disabled.origin}/campaign-time`)).json()).active).toBe(false);
+    } finally { await close(disabled.server); }
+    const expired = await setup(authConfig, { now: () => new Date("2027-01-01T00:00:00.000Z") }, false, true, true);
+    try {
+      const html = await (await fetch(`${expired.origin}/pricing`)).text();
+      expect(html).not.toContain("Student offer: Full Classroom Desk access free through January 1, 2027, 00:00 IST · No payment required.");
+      expect(html).not.toContain("FREE until January 1, 2027");
+      expect(html).toContain("₹99 <small>per month</small>");
+      const homeHtml = await (await fetch(`${expired.origin}/`)).text();
+      expect(homeHtml).not.toContain("data-exam-countdown");
+      expect(homeHtml).not.toMatch(/<(?:span|div)\b[^>]*\bdata-promo-price(?:\s|>)/);
+      expect(homeHtml).toContain("₹99");
+      expect(homeHtml).not.toMatch(/<section class="section pricing-teaser">[\s\S]*?<strong>Trial<\/strong>/);
+      expect(homeHtml).not.toContain("₹9 once");
+      expect(homeHtml).not.toContain("Synthetic data");
+      expect(homeHtml).not.toContain("Illustrative response");
+      expect(homeHtml).toContain("Connect to ChatGPT");
+      expect((await (await fetch(`${expired.origin}/campaign-time`)).json()).active).toBe(false);
+    } finally { await close(expired.server); }
+  });
+  it("expires promotion copy exactly at 00:00 IST and keeps countdown output mutually exclusive", async () => {
+    const active = await setup(authConfig, { now: () => new Date("2026-12-31T18:29:59.999Z") }, false, true, true, true);
+    try {
+      const html = await (await fetch(`${active.origin}/`)).text();
+      expect(html).toContain("data-exam-countdown");
+      expect(html).toContain("Free access ends");
+      expect(html).not.toContain("Promotion ended");
+    } finally { await close(active.server); }
+    const cutoff = await setup(authConfig, { now: () => new Date("2026-12-31T18:30:00.000Z") }, false, true, true, true);
+    try {
+      const home = await fetch(`${cutoff.origin}/`);
+      const html = await home.text();
+      expect(html).not.toContain("data-exam-countdown");
+      expect(html).not.toContain("Student offer:");
+      expect(html).not.toContain("until January 1, 2027");
+      expect(html).not.toContain("₹9 once");
+      expect(html).not.toContain("FREE until January 1, 2027");
+      const state = await (await fetch(`${cutoff.origin}/campaign-time`)).json();
+      expect(state.active).toBe(false);
+      expect(state.cutoffLabel).toBe("January 1, 2027, 00:00 IST");
+    } finally { await close(cutoff.server); }
   });
   it("keeps homepage SEO metadata inside a valid head without CSS leakage", async () => {
     const ctx = await setup();
@@ -710,9 +835,10 @@ describe("public OAuth and HTTP authorization boundary", () => {
       expect(html).toContain("Continue with Google"); expect(html).toContain("read-only access to supported Google Classroom data");
       expect(html).toContain("&lt;img src=x&gt;"); expect(html).toContain("http://127.0.0.1");
       expect(html).toContain("app name is supplied by the app requesting access and is not verified");
-      expect(html).toContain("After Google authorization, the response will be returned to <code>http://127.0.0.1/cb</code>");
+      expect(html).toContain("After Google authorization, Classroom Desk will return you to <code>http://127.0.0.1/cb</code>");
       expect(html).toContain("We never ask for your Google password."); expect(html).toContain("This consent does not request Google Drive access.");
       expect(html).toContain("Disconnect is available");
+      expect(html).toContain("Classroom Desk is operated by Mohammed Fawzan Khan.");
       const rejected = await fetch(`${ctx.origin}/connect/google`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://attacker.example" }, body: `flow=${flow.id}`, redirect: "manual" });
       expect(rejected.status).toBe(403);
     } finally { await close(ctx.server); }

@@ -51,29 +51,44 @@ const goodMetadata = () => ({
 
 const goodEvidence = () => ({
   productionEncryptionCompatibility: true,
-  productionSourceBehaviorCompatibility: true,
-  syntheticD1MigrationAndTimeTravelRestore: true,
   protectedProductionBackupRestore: true,
-  coordinatedRollback: true,
   productionOAuthAndMcpAcceptance: true,
   billingAuthorization: true,
   checksAndSecurity: true,
   ownerDeploymentApproval: true,
+  sourceCompatibility: {
+    candidateTestsPassed: true,
+    productionSmokeMatrixPassed: true,
+    authenticatedMcpAcceptancePassed: true,
+    sourceDiffChecklistReviewed: true,
+    residualRiskAcknowledged: true,
+  },
+  protectedD1Recovery: {
+    encryptedExportIntegrityPassed: true,
+    isolatedRestoreReplayPassed: true,
+    dataPreservationPassed: true,
+    productionTimeTravelBookmarkVerified: true,
+    incidentOnlyRestoreProcedureDocumented: true,
+    residualRiskAcknowledged: true,
+  },
+  rollbackReadiness: {
+    previousWorkerVersionId: PRODUCTION_EXPECTATIONS.activeVersionId,
+    previousWorkerVersionRetained: true,
+    historicalRollbackObserved: true,
+    additiveMigrationCompatibilityVerified: true,
+    protectedD1BackupRestorePassed: true,
+    postRestoreMigrationReplayPassed: true,
+    postRollbackSmokeProcedureRecorded: true,
+    residualRiskAcknowledged: true,
+  },
   d1MigrationRehearsal: {
     syntheticOnly: true,
+    isolatedRestoreReplayPassed: true,
     testedMigrationNames: [...migrationNames],
     restoreBeforeMigrationName: "0002_test.sql",
     timeTravelRestorePassed: true,
     reappliedMigrationNames: ["0003_test.sql"],
     dataPreservationPassed: true,
-  },
-  rollbackPrerequisites: {
-    previousWorkerVersionId: PRODUCTION_EXPECTATIONS.activeVersionId,
-    previousWorkerVersionRetained: true,
-    isolatedWorkerRollbackPassed: true,
-    protectedD1BackupRestorePassed: true,
-    postRestoreMigrationReplayPassed: true,
-    postRollbackSmokePassed: true,
   },
 });
 
@@ -156,13 +171,13 @@ describe("production release preflight", () => {
     expect(evaluateReleasePreflight({ config: goodConfig(), metadata: goodMetadata(), evidence: goodEvidence() }).decision).toBe("NO-GO");
   });
 
-  it("blocks if rollback evidence omits isolated restore, migration replay, or the exact retained Worker version", () => {
+  it("blocks if rollback readiness omits migration compatibility or the exact retained Worker version", () => {
     const evidence = goodEvidence();
-    evidence.rollbackPrerequisites.previousWorkerVersionId = "not-the-observed-v22-version";
-    evidence.rollbackPrerequisites.postRestoreMigrationReplayPassed = false;
+    evidence.rollbackReadiness.previousWorkerVersionId = "not-the-observed-v22-version";
+    evidence.rollbackReadiness.postRestoreMigrationReplayPassed = false;
     const result = evaluateReleasePreflight({ config: goodConfig(), metadata: goodMetadata(), evidence, candidateMigrationNames: migrationNames });
     expect(result.decision).toBe("NO-GO");
-    expect(result.checks.find((check) => check.gate === "coordinated rollback evidence")?.status).toBe("BLOCKED");
+    expect(result.checks.find((check) => check.gate === "coordinated rollback readiness")?.status).toBe("BLOCKED");
   });
 
   it("rejects migration rehearsal records that are not synthetic or do not reapply the post-restore suffix", () => {

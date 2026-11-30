@@ -61,6 +61,7 @@ type Bindings = {
   SAAS_REFERRAL_REWARDS_ENABLED?: string;
   SAAS_ENFORCE_ENTITLEMENTS?: string;
   SAAS_PROMOTION_ENABLED?: string;
+  LOCAL_QA?: string;
   RAZORPAY_WEBHOOK_SECRET?: string;
   RAZORPAY_KEY_ID?: string;
   RAZORPAY_KEY_SECRET?: string;
@@ -120,7 +121,7 @@ export default {
     let handler = handlers.get(requestOrigin);
     if (!handler) {
       const config = loadRuntimeConfig({
-        NODE_ENV: "production", PUBLIC_AUTH_STORE: "d1",
+        NODE_ENV: bindings.LOCAL_QA === "true" ? "development" : "production", PUBLIC_AUTH_STORE: "d1",
         PUBLIC_APP_ORIGIN: requestOrigin, PUBLIC_OPERATOR_NAME: bindings.V2_PUBLIC_OPERATOR_NAME,
         PUBLIC_SUPPORT_EMAIL: bindings.V2_PUBLIC_SUPPORT_EMAIL, PUBLIC_AUTH_ENCRYPTION_KEY_B64: bindings.V2_PUBLIC_AUTH_ENCRYPTION_KEY_B64,
         GOOGLE_OAUTH_CLIENT_ID: bindings.V2_GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET: bindings.V2_GOOGLE_OAUTH_CLIENT_SECRET,

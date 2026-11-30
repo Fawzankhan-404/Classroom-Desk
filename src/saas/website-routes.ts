@@ -9,7 +9,7 @@ import { accountScript, html, renderProfile, renderSubscription, renderReferrals
 import type {ConnectionStatus} from "./connection-status.js";
 import { verifyCheckoutSignature, verifySubscriptionSignature } from "./razorpay.js";
 import { parseRazorpayEvent } from "./billing-events.js";
-import { isTrialOrderCreatedByCutoff, planPricePaise, TRIAL_PRICE_PAISE } from "./campaign.js";
+import { isPromotionOpen, isTrialOrderCreatedByCutoff, planPricePaise, TRIAL_PRICE_PAISE } from "./campaign.js";
 import { renderExperienceSelector, renderStudentDashboard, renderTeacherCourse, renderTeacherDashboard, renderTeacherSubmissions, type StudentDashboardState, type TeacherDashboardState } from "./dashboard-pages.js";
 import type { DashboardExperience, SaaSUser } from "./types.js";
 import type { TeacherCourseworkDraftInput } from "../v2/teacher.js";
@@ -18,8 +18,10 @@ import { classifyGoogleReadFailure } from "../v2/workflow.js";
 export interface WebsiteOAuthStateStore { putEphemeral(kind: string, key: string, value: unknown, owner: string, expiresAt: number): Promise<void>; takeEphemeral<T>(kind: string, key: string): Promise<T | undefined>; }
 export interface WebsiteRouteOptions {
   store: SaaSStore; oauth?: WebsiteOAuthConfig; oauthStateStore?: WebsiteOAuthStateStore; secureCookies: boolean;
+  /** Test seam for deterministic promotion cutoff checks. */
+  now?: () => Date;
   razorpay?: RazorpayClient; razorpayKeyId?: string; razorpayKeySecret?: string; razorpayPlanIds?: { student?: string; teacher?: string };
-  billingEnabled?: boolean; teacherFeaturesEnabled?: boolean; teacherDraftWritesEnabled?: boolean; referralRewardsEnabled?: boolean;
+  billingEnabled?: boolean; teacherFeaturesEnabled?: boolean; teacherDraftWritesEnabled?: boolean; referralRewardsEnabled?: boolean; promotionEnabled?: boolean;
   loadConnectionStatus?: (websiteUserId: string) => Promise<ConnectionStatus>;
   loadClassroomDashboard?: (websiteUserId: string) => Promise<StudentDashboardState>;
   loadTeacherDashboard?: (websiteUserId: string, coursePageToken?: string) => Promise<TeacherDashboardState>;
@@ -292,6 +294,7 @@ export function registerWebsiteRoutes(app: express.Express, options: WebsiteRout
   app.post("/api/billing/trial/order", async (req, res) => {
     const session = await currentSession(req.get("cookie"), options.store);
     if (!session) return res.status(401).json({ error: "login_required" });
+    if (options.promotionEnabled === true && isPromotionOpen(options.now?.() ?? new Date())) return res.status(409).json({ error: "promotion_active" });
     if (!options.billingEnabled || !options.razorpay) return res.status(503).json({ error: "billing_not_enabled" });
     if (!(await options.store.beginTrialPurchase(session.userId))) return res.status(409).json({ error: "trial_not_eligible" });
     try {
@@ -315,6 +318,7 @@ export function registerWebsiteRoutes(app: express.Express, options: WebsiteRout
   app.post("/api/billing/trial/resume", async (req, res) => {
     const session = await currentSession(req.get("cookie"), options.store);
     if (!session) return res.status(401).json({ error: "login_required" });
+    if (options.promotionEnabled === true && isPromotionOpen(options.now?.() ?? new Date())) return res.status(409).json({ error: "promotion_active" });
     if (!options.billingEnabled || !options.razorpay) return res.status(503).json({ error: "billing_not_enabled" });
     const pending = await options.store.pendingTrialOrder(session.userId);
     if (!pending) return res.status(409).json({ error: "trial_not_pending" });
@@ -340,6 +344,7 @@ export function registerWebsiteRoutes(app: express.Express, options: WebsiteRout
   app.post("/api/billing/subscription", async (req, res) => {
     const session = await currentSession(req.get("cookie"), options.store);
     if (!session) return res.status(401).json({ error: "login_required" });
+    if (options.promotionEnabled === true && isPromotionOpen(options.now?.() ?? new Date())) return res.status(409).json({ error: "promotion_active" });
     const plan: "student" | "teacher" | "" = req.body?.plan === "teacher" ? "teacher" : req.body?.plan === "student" ? "student" : "";
     const planId = plan ? options.razorpayPlanIds?.[plan] : undefined;
     if (plan === "teacher" && !options.teacherFeaturesEnabled) return res.status(403).json({ error: "teacher_features_disabled" });
@@ -594,7 +599,7 @@ export function registerWebsiteRoutes(app: express.Express, options: WebsiteRout
     try { return res.type("html").send(renderTeacherSubmissions(res.locals.accountUser, await options.loadTeacherSubmissions(res.locals.accountUser.id, String(req.params.courseId), String(req.params.courseWorkId)))); }
     catch (error) { const failure = teacherReadFailure(error, "submissions"); return res.status(failure.status).type("html").send(message(failure.title, failure.detail)); }
   });
-  app.get("/app/subscription", async (_req, res) => res.type("html").send(renderSubscription(await options.store.accountOverview(res.locals.accountUser), options.billingEnabled === true, options.teacherFeaturesEnabled === true)));
+  app.get("/app/subscription", async (_req, res) => res.type("html").send(renderSubscription(await options.store.accountOverview(res.locals.accountUser), options.billingEnabled === true, options.teacherFeaturesEnabled === true, new Date(), options.promotionEnabled === true)));
   app.get("/app/referrals", async (req, res) => {
     const user = res.locals.accountUser;
     const summary = await options.store.referrals.summary(user.id, { createCode: options.referralRewardsEnabled === true });

@@ -89,6 +89,16 @@ describe("fixed legacy preservation snapshot",()=>{
     expect(await resolveMcpAccess(store,"new-subject",hashes)).toMatchObject({allowed:false});
     policy.mockResolvedValue({allowed:false,reason:"suspended"});expect(await resolveMcpAccess(store,subject,hashes)).toMatchObject({allowed:false,reason:"suspended"});
   });
+
+  it("expires the legacy grandfathered bypass at the exact promotion cutoff", async () => {
+    const policy = vi.fn(async () => ({ allowed: false, reason: "expired" }));
+    const store = { entitlementForMcpUser: policy } as unknown as SaaSStore;
+    const hashes = createHash("sha256").update(subject).digest("hex");
+    await expect(resolveMcpAccess(store, subject, hashes, undefined, new Date("2026-12-31T18:29:59.999Z")))
+      .resolves.toMatchObject({ allowed: true, reason: "grandfathered", expiresAt: new Date("2026-12-31T18:30:00.000Z") });
+    await expect(resolveMcpAccess(store, subject, hashes, undefined, new Date("2026-12-31T18:30:00.000Z")))
+      .resolves.toMatchObject({ allowed: false, reason: "expired" });
+  });
 });
 
 describe("teacher entitlement for MCP identities", () => {
@@ -193,6 +203,15 @@ describe("temporary staging-only test entitlement",()=>{
     const guidance=accessGuidance({allowed:false,reason:"expired"},"https://classroom.jarvis404.com");
     expect(guidance.message).toContain("Review your account status and available options");
     expect(guidance.actionUrl).toBe("https://classroom.jarvis404.com/app/subscription");
+  });
+
+  it("returns readable state and next-step guidance alongside machine status",()=>{
+    expect(accessGuidance({allowed:false,reason:"google_authorization_required"},"https://classroom.example")).toMatchObject({
+      status: "google_authorization_required", statusLabel: "Google connection needed", nextStep: "Reconnect the Google account that contains your Classroom courses.",
+    });
+    expect(accessGuidance({allowed:true,reason:"active_subscription"},"https://classroom.example")).toMatchObject({
+      statusLabel: "Ready to use", nextStep: "Ask about a course, assignment, deadline, or announcement.",
+    });
   });
 });
 

@@ -5,6 +5,7 @@ import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPublicApp } from "./http.js";
 import { MemoryPublicAuthStore } from "./store.js";
+import { applyPromotionExpiry } from "./campaign.js";
 
 const source = ts.createSourceFile("http.ts", readFileSync(new URL("./http.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
 const declaration = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "connectScript");
@@ -151,6 +152,55 @@ describe("connectScript copy feedback", () => {
   });
 });
 
+it("hides expired campaign markup and announces the ended state accessibly", () => {
+  const bodyClasses = new Set(["campaign-active"]);
+  const makeNode = (text = "") => ({
+    textContent: text,
+    hidden: false,
+    dataset: {} as Record<string, string>,
+    attributes: new Map<string, string>(),
+    setAttribute(key: string, value: string) { this.attributes.set(key, value); },
+    closest() { return { remove: vi.fn() }; },
+  });
+  const grid = makeNode();
+  const ended = makeNode("The promotion has ended.");
+  const label = makeNode("Free access ends");
+  const timer = makeNode();
+  timer.querySelector = (selector: string) => selector === "[data-countdown-ended]" ? ended : selector === "[data-countdown-label]" ? label : null;
+  const banner = makeNode();
+  const promotionCopy = makeNode();
+  const standardPrice = makeNode();
+  const homeTrialLabel = makeNode("Trial");
+  const trial = { remove: vi.fn() };
+  homeTrialLabel.closest = () => trial;
+  const root = {
+    body: { classList: { remove: (value: string) => bodyClasses.delete(value) }, dataset: {} as Record<string, string> },
+    querySelector: (selector: string) => ({
+      "[data-exam-marquee]": banner,
+      "[data-exam-countdown]": timer,
+      ".home-page .pricing-teaser .price-list": { querySelectorAll: () => [homeTrialLabel] },
+    } as Record<string, unknown>)[selector] ?? null,
+    querySelectorAll: (selector: string) => ({
+      "[data-promotion-copy]": [promotionCopy],
+      "[data-standard-copy]": [],
+      "[data-promo-price]": [makeNode()],
+      "[data-standard-price]": [standardPrice],
+      ".exam-countdown-grid": [grid],
+      "[data-promo-cta]": [],
+    } as Record<string, unknown[]>)[selector] ?? [],
+  };
+  applyPromotionExpiry(root as unknown as Document);
+  expect(bodyClasses.has("campaign-active")).toBe(false);
+  expect(banner.hidden).toBe(true);
+  expect(promotionCopy.hidden).toBe(true);
+  expect(standardPrice.hidden).toBe(false);
+  expect(grid.hidden).toBe(true);
+  expect(ended.hidden).toBe(false);
+  expect(label.textContent).toBe("Promotion ended");
+  expect(timer.attributes.get("aria-label")).toBe("Promotion ended");
+  expect(trial.remove).toHaveBeenCalledOnce();
+});
+
 it("serves the updated script and keeps the homepage card free of the retired modal", async () => {
   const origin = new URL("http://127.0.0.1");
   const { app } = createPublicApp({ origin, mcpResource: new URL("/mcp", origin), googleCallbackUrl: new URL("/oauth/google/callback", origin).href, googleClientId: "test", googleClientSecret: "test", port: 0, production: false }, new MemoryPublicAuthStore());
@@ -176,6 +226,7 @@ it("serves the updated script and keeps the homepage card free of the retired mo
 
 it("keeps the hero guide progress synchronized for keyboard, swipe, wheel, and controls", () => {
   const httpSource = readFileSync(new URL("./http.ts", import.meta.url), "utf8");
+  expect(httpSource).toContain("if (section && section !== card) section.remove();");
   expect(httpSource).toContain("segments.forEach((segment, i) => segment.classList.toggle(\"is-active\", i <= index))");
   expect(httpSource).toContain("advance(-1)");
   expect(httpSource).toContain("advance(1)");
@@ -183,5 +234,10 @@ it("keeps the hero guide progress synchronized for keyboard, swipe, wheel, and c
   expect(httpSource).toContain('event.key === "ArrowLeft"');
   expect(httpSource).toContain('card.addEventListener("touchend"');
   expect(httpSource).toContain('card.addEventListener("wheel"');
+  expect(httpSource).toContain('{ passive: false }');
+  expect(httpSource).toContain("if ((direction < 0 && index === 0) || (direction > 0 && index === steps.length - 1)) return;");
+  expect(httpSource).toContain('event.preventDefault()');
+  expect(httpSource).toContain("Math.sign(event.deltaY)");
+  expect(httpSource).toContain('card.querySelector("[data-connection-progress]")');
   expect(httpSource).toContain("Google authorization verified connection");
 });

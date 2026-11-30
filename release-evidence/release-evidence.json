@@ -1,0 +1,54 @@
+{
+  "productionEncryptionCompatibility": true,
+  "productionSourceBehaviorCompatibility": false,
+  "syntheticD1MigrationAndTimeTravelRestore": false,
+  "protectedProductionBackupRestore": true,
+  "coordinatedRollback": false,
+  "productionOAuthAndMcpAcceptance": true,
+  "billingAuthorization": true,
+  "checksAndSecurity": true,
+  "ownerDeploymentApproval": true,
+  "sourceCompatibility": {
+    "candidateTestsPassed": true,
+    "productionSmokeMatrixPassed": true,
+    "authenticatedMcpAcceptancePassed": true,
+    "sourceDiffChecklistReviewed": true,
+    "residualRiskAcknowledged": true
+  },
+  "protectedD1Recovery": {
+    "encryptedExportIntegrityPassed": true,
+    "isolatedRestoreReplayPassed": true,
+    "dataPreservationPassed": true,
+    "productionTimeTravelBookmarkVerified": true,
+    "incidentOnlyRestoreProcedureDocumented": true,
+    "residualRiskAcknowledged": true
+  },
+  "rollbackReadiness": {
+    "previousWorkerVersionId": "6aef1d30-8c2b-47da-9973-c35740804611",
+    "previousWorkerVersionRetained": true,
+    "historicalRollbackObserved": true,
+    "additiveMigrationCompatibilityVerified": true,
+    "protectedD1BackupRestorePassed": true,
+    "postRestoreMigrationReplayPassed": true,
+    "postRollbackSmokeProcedureRecorded": true,
+    "residualRiskAcknowledged": true
+  },
+  "d1MigrationRehearsal": {
+    "syntheticOnly": true,
+    "isolatedRestoreReplayPassed": true,
+    "timeTravelRestorePassed": false,
+    "dataPreservationPassed": true,
+    "testedMigrationNames": ["0001_classroom_desk.sql", "0002_d1_link_claims.sql", "0003_d1_admin_operation_markers.sql", "0004_d1_unique_trial_orders.sql", "0005_d1_billing_operation_markers.sql", "0006_d1_reconciliation_claims.sql", "0007_saas_profile_privacy.sql", "0008_unified_oauth_accounts.sql", "0009_dashboard_preference.sql", "0010_user_experience_preferences.sql", "0011_subscription_creation_reservations.sql", "0012_payment_refund_totals.sql", "0013_legacy_account_recovery.sql", "0014_legacy_account_recovery_review.sql", "0015_detached_google_identities.sql", "0016_owner_authorized_authentication_reset.sql", "0017_skill_download_requests.sql"],
+    "restoreBeforeMigrationName": "0017_skill_download_requests.sql",
+    "reappliedMigrationNames": []
+  },
+  "rollbackPrerequisites": {
+    "previousWorkerVersionId": "6aef1d30-8c2b-47da-9973-c35740804611",
+    "previousWorkerVersionRetained": true,
+    "isolatedWorkerRollbackPassed": false,
+    "protectedD1BackupRestorePassed": true,
+    "postRestoreMigrationReplayPassed": true,
+    "postRollbackSmokePassed": false
+  },
+  "notes": ["Authenticated production MCP status, course listing, coursework listing, and topic listing passed through the connected account; no Classroom content is stored in this evidence file.", "Existing production authorization/profile decryption and read-only Classroom access passed using the candidate encryption contract and HKDF labels; no secret values were accessed or logged.", "The local D1 wrapper rejected PRAGMA integrity_check with SQLITE_AUTH; no integrity pass is claimed.", "Cloudflare Time Travel restore is in-place and cloning/forking is unavailable, so isolated Time Travel rehearsal remains false.", "No deployment has been performed."]
+}
