@@ -79,6 +79,30 @@ export function createPublicApp(config: RuntimeConfig, store: PublicAuthStore, p
   const studentMcpResource = config.studentMcpResource ?? new URL("/mcp/student", config.origin);
   const metadataUrlFor = (resource: URL) => new URL(`/.well-known/oauth-protected-resource${resource.pathname}`, config.origin).toString();
   app.get("/health", (_req, res) => res.status(200).json({ status: "ok" }));
+  app.get("/sitemap.xml", (_req, res) => {
+    const paths = ["/", "/pricing", "/connect", "/skills", "/support", "/privacy", "/terms", "/refunds"] as const;
+    const urls = paths.map((path) => `  <url><loc>${escapeHtml(new URL(path, config.origin).href)}</loc></url>`);
+    res.setHeader("Cache-Control", "public, max-age=300, no-transform");
+    res.type("application/xml").send([
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+      ...urls,
+      "</urlset>",
+      "",
+    ].join("\n"));
+  });
+  app.get("/robots.txt", (_req, res) => {
+    // Crawl guidance only. Access control remains with the existing route handlers.
+    const privatePrefixes = ["/app", "/admin", "/api/", "/mcp", "/oauth/", "/connect/google", "/internal/", "/login", "/register", "/authorize", "/token", "/.well-known/oauth"];
+    res.setHeader("Cache-Control", "public, max-age=300, no-transform");
+    res.type("text/plain").send([
+      "User-agent: *",
+      ...privatePrefixes.map((path) => `Disallow: ${path}`),
+      "",
+      `Sitemap: ${new URL("/sitemap.xml", config.origin).href}`,
+      "",
+    ].join("\n"));
+  });
   app.get("/pricing", async (req, res) => {
     const flags = config.saasFlags ?? loadSaaSFeatureFlags(process.env);
     const now = options.now?.() ?? new Date();
