@@ -157,6 +157,35 @@ describe("public OAuth and HTTP authorization boundary", () => {
       expect(body.token_endpoint).toContain("/token");
     } finally { await close(ctx.server); }
   });
+  it("publishes a same-origin sitemap with canonical public pages only", async () => {
+    const ctx = await setup();
+    try {
+      const response = await fetch(`${ctx.origin}/sitemap.xml`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toMatch(/^application\/xml\b/);
+      const xml = await response.text();
+      expect(xml).toMatch(/^<\?xml version="1.0" encoding="UTF-8"\?>/);
+      expect(xml).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
+      const locs = Array.from(xml.matchAll(/<loc>([^<]+)<\/loc>/g), (match) => match[1]);
+      expect(locs).toEqual(["/", "/pricing", "/connect", "/skills", "/support", "/privacy", "/terms", "/refunds"]
+        .map((path) => new URL(path, authConfig.origin).href));
+    } finally { await close(ctx.server); }
+  });
+  it("advertises the sitemap without asking search crawlers to crawl account or protocol routes", async () => {
+    const ctx = await setup();
+    try {
+      const response = await fetch(`${ctx.origin}/robots.txt`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toMatch(/^text\/plain\b/);
+      const lines = (await response.text()).split("\n");
+      expect(lines).toContain("User-agent: *");
+      expect(lines).toContain(`Sitemap: ${new URL("/sitemap.xml", authConfig.origin).href}`);
+      expect(lines).toEqual(expect.arrayContaining(["Disallow: /app", "Disallow: /api/", "Disallow: /mcp", "Disallow: /oauth/", "Disallow: /connect/google", "Disallow: /login"]));
+      expect(lines).not.toContain("Disallow: /");
+      expect(lines).not.toContain("Disallow: /connect");
+      expect(lines).not.toContain("Disallow: /skills");
+    } finally { await close(ctx.server); }
+  });
   it("uses the supplied Classroom Desk artwork as the primary site logo", async () => {
     const ctx = await setup();
     try {
